@@ -1,8 +1,12 @@
 using System.Linq;
 using System.Threading.Tasks;
 using Guts.Application;
+using Guts.Application.Repositories;
+using Guts.Application.Services;
 using Guts.Common;
+using Guts.Domain.TopicAggregate.ProjectAggregate;
 using Guts.Infrastructure.Repositories;
+using Moq;
 using NUnit.Framework;
 
 namespace Guts.Infrastructure.Tests.Repositories;
@@ -134,5 +138,52 @@ internal class ProjectTeamDbRepositoryTests : RepositoryTestsBase
             Assert.That(loadedAssessment.PeerAssessments, Has.Count.EqualTo(4));
             Assert.That(loadedAssessment.Peers.Select(p => p.Id), Is.EquivalentTo([_user1Id, _user2Id]));
         }
+    }
+
+    [Test]
+    public async Task GenerateTeamsForProject_WhenPersistingMultipleGeneratedTeams_ShouldSaveAllTeamsWithoutError()
+    {
+        int courseId;
+        await using (var seedLookupContext = CreateDbContext())
+        {
+            var seededProject = await seedLookupContext.Projects.FindAsync(_projectId);
+            courseId = seededProject!.CourseId;
+        }
+
+        await using (var context = CreateDbContext())
+        {
+            var service = CreateProjectService(context);
+            await service.GenerateTeamsForProject(courseId, "Proj1", "Test", 7, 10);
+        }
+
+        await using (var overlappingContext = CreateDbContext())
+        {
+            var service = CreateProjectService(overlappingContext);
+            await service.GenerateTeamsForProject(courseId, "Proj1", "Test", 9, 11);
+        }
+
+        await using (var verifyContext = CreateDbContext())
+        {
+            var teamRepo = new ProjectTeamDbRepository(verifyContext);
+            var allTeams = await teamRepo.GetByProjectWithUsersAsync(_projectId);
+            Assert.That(
+                allTeams.Select(t => t.Name),
+                Is.EquivalentTo(["Team Alpha", "Test 07", "Test 08", "Test 09", "Test 10", "Test 11"]));
+        }
+    }
+
+    private static ProjectService CreateProjectService(GutsContext context)
+    {
+        return new ProjectService(
+            new ProjectDbRepository(context),
+            new CourseDbRepository(context),
+            new PeriodDbRepository(context),
+            new TopicDbRepository(context),
+            new ProjectTeamDbRepository(context),
+            Mock.Of<ISolutionFileRepository>(),
+            Mock.Of<IAssignmentService>(),
+            Mock.Of<IProjectAssessmentRepository>(),
+            Mock.Of<IProjectAssessmentFactory>(),
+            Mock.Of<ITestRunRepository>());
     }
 }

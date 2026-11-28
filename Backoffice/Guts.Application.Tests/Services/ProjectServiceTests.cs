@@ -264,13 +264,16 @@ public class ProjectServiceTests
 
         //Assert
         _projectTeamRepositoryMock.Verify(
-            repo => repo.AddAsync(
-                It.Is<ProjectTeam>(projectTeam => projectTeam.Name.StartsWith(teamBaseName) 
-                                                  && expectedTeamNumbers.Any(number => projectTeam.Name.Contains(number))
-                                                  && projectTeam.Name.Length > teamBaseName.Length
-                                                  && projectTeam.ProjectId == existingProject.Id)
+            repo => repo.AddBulkAsync(
+                It.Is<IEnumerable<IProjectTeam>>(teams =>
+                    teams.Count() == expectedTeamNumbers.Count &&
+                    teams.All(projectTeam =>
+                        projectTeam.Name.StartsWith(teamBaseName) &&
+                        expectedTeamNumbers.Any(number => projectTeam.Name.Contains(number)) &&
+                        projectTeam.Name.Length > teamBaseName.Length &&
+                        projectTeam.ProjectId == existingProject.Id))
             ),
-            Times.Exactly(expectedTeamNumbers.Count));
+            Times.Once);
     }
 
     [Test]
@@ -299,11 +302,42 @@ public class ProjectServiceTests
 
         //Assert
         _projectTeamRepositoryMock.Verify(
-            repo => repo.AddAsync( It.Is<ProjectTeam>(projectTeam => projectTeam.Name == $"{teamBaseName} {from:D2}")),
+            repo => repo.AddBulkAsync(
+                It.Is<IEnumerable<IProjectTeam>>(teams =>
+                    teams.Count() == 1 &&
+                    teams.Single().Name == $"{teamBaseName} {from:D2}")),
             Times.Once);
+    }
 
+    [Test]
+    public void GenerateTeamsForProject_WhenAllTeamsAlreadyExist_ShouldNotAddAnyTeams()
+    {
+        //Arrange
+        string teamBaseName = Random.Shared.NextString();
+        int from = 7;
+        int to = 8;
+
+        ProjectTeam existingTeam1 = new ProjectTeamBuilder().WithId().WithName($"{teamBaseName} {from:D2}").Build();
+        ProjectTeam existingTeam2 = new ProjectTeamBuilder().WithId().WithName($"{teamBaseName} {to:D2}").Build();
+
+        Period existingPeriod = new PeriodBuilder().WithId().Build();
+        Project existingProject = new ProjectBuilder()
+            .WithId()
+            .WithTeam(existingTeam1)
+            .WithTeam(existingTeam2)
+            .Build();
+
+        _periodRepositoryMock.Setup(repo => repo.GetPeriodAsync(null)).ReturnsAsync(existingPeriod);
+        _projectRepositoryMock.Setup(repo =>
+                repo.LoadWithAssignmentsAndTeamsAsync(It.IsAny<int>(), It.IsAny<Code>(), It.IsAny<int>()))
+            .ReturnsAsync(existingProject);
+
+        //Act
+        _service.GenerateTeamsForProject(existingProject.CourseId, existingProject.Code, teamBaseName, from, to).Wait();
+
+        //Assert
         _projectTeamRepositoryMock.Verify(
-            repo => repo.AddAsync(It.Is<ProjectTeam>(projectTeam => projectTeam.Name == $"{teamBaseName} {to:D2}")),
+            repo => repo.AddBulkAsync(It.IsAny<IEnumerable<IProjectTeam>>()),
             Times.Never);
     }
 

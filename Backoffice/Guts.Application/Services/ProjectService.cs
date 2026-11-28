@@ -159,9 +159,9 @@ internal class ProjectService(
         IProject project = await projectRepository.LoadWithAssignmentsAndTeamsAsync(courseId, projectCode, period.Id);
 
         IReadOnlyList<IProjectTeam> newTeams = project.GenerateTeams(teamBaseName, teamNumberFrom, teamNumberTo);
-        foreach (var team in newTeams)
+        if (newTeams.Count > 0)
         {
-            await projectTeamRepository.AddAsync(team);
+            await projectTeamRepository.AddBulkAsync(newTeams);
         }
     }
 

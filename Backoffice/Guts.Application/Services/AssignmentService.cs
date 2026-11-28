@@ -60,9 +60,9 @@ internal class AssignmentService(
         assignment.LoadTests(assignmentTests);
 
         var missingTests = assignment.AddMissingTests(testNames);
-        foreach (var missingTest in missingTests)
+        if (missingTests.Count > 0)
         {
-            await testRepository.AddAsync(missingTest);
+            await testRepository.AddBulkAsync(missingTests);
         }
     }
 

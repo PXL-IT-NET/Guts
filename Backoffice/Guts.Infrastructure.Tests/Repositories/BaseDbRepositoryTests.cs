@@ -68,6 +68,43 @@ internal class BaseDbRepositoryTests : RepositoryTestsBase
 
         await Assert.ThatAsync(async () => await repo.UpdateAsync(new Course { Id = 0, Code = "C1", Name = "N1" }),
             Throws.InstanceOf<ArgumentException>());
+
+        await Assert.ThatAsync(async () => await repo.AddBulkAsync(null),
+            Throws.InstanceOf<ArgumentNullException>());
+
+        await Assert.ThatAsync(
+            async () => await repo.AddBulkAsync([
+                new Course { Code = "C1", Name = "N1" },
+                new Course { Id = 5, Code = "C2", Name = "N2" }
+            ]),
+            Throws.InstanceOf<ArgumentException>());
+    }
+
+    [Test]
+    public async Task AddBulkAsync_ShouldPersistMultipleEntitiesAndIgnoreEmptyCollection()
+    {
+        await using (var context = CreateDbContext())
+        {
+            var repo = new TestableCourseDbRepository(context);
+            await repo.AddBulkAsync([]);
+            Assert.That(await repo.GetAllAsync(), Is.Empty);
+
+            var courses = new[]
+            {
+                new Course { Code = "BULK1", Name = "Bulk Course 1" },
+                new Course { Code = "BULK2", Name = "Bulk Course 2" }
+            };
+            await repo.AddBulkAsync(courses);
+            Assert.That(courses[0].Id, Is.GreaterThan(0));
+            Assert.That(courses[1].Id, Is.GreaterThan(0));
+        }
+
+        await using (var verifyContext = CreateDbContext())
+        {
+            var repo = new TestableCourseDbRepository(verifyContext);
+            var all = await repo.GetAllAsync();
+            Assert.That(all, Has.Count.EqualTo(2));
+        }
     }
 
     [Test]

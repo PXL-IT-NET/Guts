@@ -46,6 +46,29 @@ internal abstract class BaseDbRepository<T, TConcrete> : IBasicRepository<T> whe
         return entry.Entity;
     }
 
+    public async Task AddBulkAsync(IEnumerable<T> newEntities)
+    {
+        ArgumentNullException.ThrowIfNull(newEntities);
+
+        var concreteEntities = newEntities.Cast<TConcrete>().ToList();
+        if (concreteEntities.Count == 0)
+        {
+            return;
+        }
+
+        foreach (var entity in concreteEntities)
+        {
+            var idValues = GetEntityId(entity);
+            if (HasGeneratedKeyAlreadySet(idValues))
+            {
+                throw new ArgumentException("Cannot add an existing entity (identifier is not empty).");
+            }
+        }
+
+        await _context.Set<TConcrete>().AddRangeAsync(concreteEntities);
+        await _context.SaveChangesAsync();
+    }
+
     public virtual async Task<T> UpdateAsync(T existingEntity)
     {
         object[] idValues = GetEntityId(existingEntity);

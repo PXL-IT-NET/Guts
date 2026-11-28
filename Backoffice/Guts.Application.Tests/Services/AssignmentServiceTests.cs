@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using Guts.Application.Converters;
 using Guts.Application.Dtos;
 using Guts.Application.Repositories;
@@ -108,18 +109,28 @@ public class AssignmentServiceTests
         };
 
         _testRepositoryMock.Setup(repo => repo.FindByAssignmentId(It.IsAny<int>())).ReturnsAsync((List<Test>)[]);
-        _testRepositoryMock.Setup(repo => repo.AddAsync(It.IsAny<Test>())).ReturnsAsync((Test test) =>
-        {
-            test.Id = _random.NextPositive();
-            return test;
-        });
+        _testRepositoryMock
+            .Setup(repo => repo.AddBulkAsync(It.IsAny<IEnumerable<Test>>()))
+            .Callback<IEnumerable<Test>>(tests =>
+            {
+                foreach (var test in tests)
+                {
+                    test.Id = _random.NextPositive();
+                }
+            })
+            .Returns(Task.CompletedTask);
 
         //Act
         _service.LoadOrCreateTestsForAssignmentAsync(assignment, testNames).Wait();
 
         //Assert
         _testRepositoryMock.Verify(repo => repo.FindByAssignmentId(assignment.Id), Times.Once);
-        _testRepositoryMock.Verify(repo => repo.AddAsync(It.Is<Test>(test => testNames.Contains(test.TestName))), Times.Exactly(testNames.Count));
+        _testRepositoryMock.Verify(
+            repo => repo.AddBulkAsync(
+                It.Is<IEnumerable<Test>>(tests =>
+                    tests.Count() == testNames.Count &&
+                    tests.All(test => testNames.Contains(test.TestName)))),
+            Times.Once);
         Assert.That(assignment.Tests, Is.Not.Null);
         Assert.That(assignment.Tests.Count, Is.EqualTo(testNames.Count));
         Assert.That(assignment.Tests, Has.All.Matches<Test>(test => test.Id > 0) );
@@ -150,7 +161,7 @@ public class AssignmentServiceTests
 
         //Assert
         _testRepositoryMock.Verify(repo => repo.FindByAssignmentId(assignment.Id), Times.Once);
-        _testRepositoryMock.Verify(repo => repo.AddAsync(It.IsAny<Test>()), Times.Never);
+        _testRepositoryMock.Verify(repo => repo.AddBulkAsync(It.IsAny<IEnumerable<Test>>()), Times.Never);
         Assert.That(assignment.Tests, Is.Not.Null);
         Assert.That(assignment.Tests, Is.EquivalentTo(existingTests));
     }

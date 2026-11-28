@@ -114,7 +114,7 @@ All application services act strictly as use-case orchestrators:
    - `GetCourseStatisticsAsync`: Loads course, chapters, and test results from repositories, delegates progress calculation to `ICourseProgressCalculator`, and maps the result to `CourseStatisticsDto`.
 2. **`AssignmentService`**:
    - `ValidateTestCodeHashAsync`: Delegates directly to `assignment.ValidateOrRegisterTestCodeHash`.
-   - `LoadOrCreateTestsForAssignmentAsync`: Delegates to `assignment.AddMissingTests`.
+   - `LoadOrCreateTestsForAssignmentAsync`: Delegates to `assignment.AddMissingTests`, persisting newly created tests in a single batch via `ITestRepository.AddBulkAsync`.
    - `ConstructTestRunInfoFromTestRuns`: Delegates to `TestRunSummary.FromTestRuns`.
 3. **`LoginSessionService`**:
    - Delegates session creation, cancellation, token attachment, and cleanup directly to `LoginSession` methods.
@@ -124,7 +124,7 @@ All application services act strictly as use-case orchestrators:
    - Uses `testRun.HasPassingTests` instead of procedural collection checks.
    - Delegates dashboard recent events summarization to `RecentGainsSummary`.
 6. **`ProjectService`**:
-   - Delegates team generation and validation to `project.GenerateTeams` and `project.EnsureTeamBelongsToProject`.
+   - Delegates team generation and validation to `project.GenerateTeams` and `project.EnsureTeamBelongsToProject`, persisting newly generated teams in a single batch via `IProjectTeamRepository.AddBulkAsync`.
 
 ---
 
