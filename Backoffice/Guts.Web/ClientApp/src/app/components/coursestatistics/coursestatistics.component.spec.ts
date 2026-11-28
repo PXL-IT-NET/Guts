@@ -144,7 +144,12 @@ describe("CourseStatisticsComponent", () => {
     fixture.detectChanges();
     expect(component).toBeTruthy();
     expect(component.courseId).toBe(1);
-    expect(courseServiceSpy.getCourseStatistics).toHaveBeenCalledWith(1, 5);
+    expect(courseServiceSpy.getCourseStatistics).toHaveBeenCalledWith(
+      1,
+      5,
+      jasmine.any(Date),
+    );
+    expect(component.isCustomDate).toBeFalse();
     expect(component.model).toEqual(mockStats);
 
     courseServiceSpy.getCourseStatistics.and.returnValue(of({ success: false, message: "Stats fail" } as any));
@@ -286,20 +291,135 @@ describe("CourseStatisticsComponent", () => {
     expect(component.getProgressBarClass(0)).toBe("bg-secondary");
   });
 
-  it("should reload statistics when period changes", () => {
+  it("should reload statistics when period changes, clear expanded accordions, and set past-period default date", () => {
     fixture.detectChanges();
     expect(courseServiceSpy.getCourseStatistics).toHaveBeenCalledTimes(1);
 
+    component.toggleStudent(1);
+    component.onStatusDateChange(new Date(2026, 9, 10, 12, 0));
+    expect(component.isExpanded(1)).toBeTrue();
+    expect(component.isCustomDate).toBeTrue();
+    expect(courseServiceSpy.getCourseStatistics).toHaveBeenCalledTimes(2);
+
+    const pastUntilMidnight = new Date(2025, 7, 31, 0, 0, 0, 0);
     periodProvider.period = {
-      id: 6,
-      description: "2027-2028",
-      from: null,
-      until: null,
-      isActive: true,
+      id: 4,
+      description: "2024-2025",
+      from: new Date(2024, 8, 1),
+      until: pastUntilMidnight,
+      isActive: false,
     };
 
-    expect(courseServiceSpy.getCourseStatistics).toHaveBeenCalledWith(1, 6);
-    expect(courseServiceSpy.getCourseStatistics).toHaveBeenCalledTimes(2);
+    expect(component.isExpanded(1)).toBeFalse();
+    expect(component.isCustomDate).toBeFalse();
+    expect(component.selectedDate.getFullYear()).toBe(2025);
+    expect(component.selectedDate.getMonth()).toBe(7);
+    expect(component.selectedDate.getDate()).toBe(31);
+    expect(component.selectedDate.getHours()).toBe(23);
+    expect(component.selectedDate.getMinutes()).toBe(59);
+    expect(component.selectedDate.getSeconds()).toBe(59);
+    expect(courseServiceSpy.getCourseStatistics).toHaveBeenCalledWith(
+      1,
+      4,
+      component.selectedDate,
+    );
+    expect(courseServiceSpy.getCourseStatistics).toHaveBeenCalledTimes(3);
+  });
+
+  it("should resolve default status date across active, past midnight, past explicit time, and invalid/missing until dates", () => {
+    const before = Date.now();
+    const fromNull = component.resolveDefaultStatusDate(null);
+    expect(fromNull.getTime()).toBeGreaterThanOrEqual(before);
+
+    const fromActive = component.resolveDefaultStatusDate({
+      id: 5,
+      description: "Active",
+      from: new Date(2026, 8, 1),
+      until: new Date(2027, 7, 31),
+      isActive: true,
+    });
+    expect(fromActive.getTime()).toBeGreaterThanOrEqual(before);
+
+    const fromPastNoUntil = component.resolveDefaultStatusDate({
+      id: 3,
+      description: "Past without until",
+      from: null,
+      until: null,
+      isActive: false,
+    });
+    expect(fromPastNoUntil.getTime()).toBeGreaterThanOrEqual(before);
+
+    const fromPastInvalidUntil = component.resolveDefaultStatusDate({
+      id: 3,
+      description: "Past invalid until",
+      from: null,
+      until: "not-a-valid-date",
+      isActive: false,
+    });
+    expect(fromPastInvalidUntil.getTime()).toBeGreaterThanOrEqual(before);
+
+    const explicitEndTime = new Date(2025, 5, 20, 17, 45, 0, 0);
+    const fromPastExplicit = component.resolveDefaultStatusDate({
+      id: 2,
+      description: "Past explicit time",
+      from: new Date(2024, 8, 1),
+      until: explicitEndTime,
+      isActive: false,
+    });
+    expect(fromPastExplicit.getHours()).toBe(17);
+    expect(fromPastExplicit.getMinutes()).toBe(45);
+  });
+
+  it("should filter by Status on date while preserving expanded students, reset to period default, and render context-aware empty state", () => {
+    fixture.detectChanges();
+    component.toggleStudent(1);
+    fixture.detectChanges();
+
+    // Initially Reset button is hidden
+    expect(
+      fixture.nativeElement.querySelector(".status-on-card button"),
+    ).toBeNull();
+
+    // User selects an earlier Status on date where no results existed yet
+    courseServiceSpy.getCourseStatistics.and.returnValue(
+      of(GetResult.success({ ...mockStats, students: [] })),
+    );
+    const customDate = new Date(2026, 8, 15, 9, 30, 0, 0);
+    component.onStatusDateChange(customDate);
+    fixture.detectChanges();
+
+    expect(component.isCustomDate).toBeTrue();
+    expect(component.selectedDate).toEqual(customDate);
+    expect(component.isExpanded(1)).toBeTrue();
+    expect(courseServiceSpy.getCourseStatistics).toHaveBeenCalledWith(
+      1,
+      5,
+      customDate,
+    );
+
+    // Status on card and Reset button remain visible in empty state with custom-date message
+    const resetButton: HTMLButtonElement | null =
+      fixture.nativeElement.querySelector(".status-on-card button");
+    expect(resetButton).not.toBeNull();
+    const alertEl: HTMLElement =
+      fixture.nativeElement.querySelector(".alert-info");
+    expect(alertEl.textContent).toContain(
+      "No student test results had been submitted for this course by the selected date.",
+    );
+
+    // Clicking Reset restores default date, hides Reset button, and shows default empty-state message when still empty
+    resetButton!.click();
+    fixture.detectChanges();
+
+    expect(component.isCustomDate).toBeFalse();
+    expect(
+      fixture.nativeElement.querySelector(".status-on-card button"),
+    ).toBeNull();
+    expect(
+      fixture.nativeElement.querySelector(".alert-info").textContent,
+    ).toContain(
+      "No student test results have been submitted for this course in this period yet.",
+    );
   });
 
   it("should sort chapters by description (case-insensitive) with code fallback and tie-breaker", () => {

@@ -10,6 +10,17 @@ export const mockActivePeriod = [
   },
 ];
 
+export const mockPeriodsWithPast = [
+  {
+    id: 2,
+    description: "2024-2025",
+    from: "2024-09-01T00:00:00",
+    until: "2025-08-31T00:00:00",
+    isActive: false,
+  },
+  ...mockActivePeriod,
+];
+
 export const mockCourseList = [
   {
     id: 1,

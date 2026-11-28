@@ -88,6 +88,15 @@ internal class TestResultDbRepositoryTests : RepositoryTestsBase
         Assert.That(ofAssignments, Has.Count.EqualTo(3));
         Assert.That(ofAssignments.All(r => r.Test != null), Is.True);
         Assert.That(ofAssignments.All(r => r.User != null), Is.True);
+
+        var ofAssignmentsAtT1 = await repo.GetLastTestResultsOfAssignmentsAsync([_assignmentId], _t1);
+        Assert.That(ofAssignmentsAtT1, Has.Count.EqualTo(2));
+        Assert.That(ofAssignmentsAtT1.All(r => r.UserId == _user1Id), Is.True);
+        Assert.That(ofAssignmentsAtT1.Single(r => r.TestId == _test1Id).Passed, Is.False);
+        Assert.That(ofAssignmentsAtT1.Single(r => r.TestId == _test2Id).Passed, Is.True);
+
+        var ofAssignmentsBeforeT1 = await repo.GetLastTestResultsOfAssignmentsAsync([_assignmentId], _t1.AddMinutes(-1));
+        Assert.That(ofAssignmentsBeforeT1, Is.Empty);
     }
 
     [Test]

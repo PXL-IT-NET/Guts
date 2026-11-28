@@ -1,3 +1,4 @@
+using System;
 using Guts.Api.Models;
 using Guts.Api.Models.Converters;
 using Guts.Application;
@@ -65,22 +66,28 @@ public class CourseController(
     /// </summary>
     /// <param name="courseId">Identifier of the course in the database.</param>
     /// <param name="periodId">Optional period identifier. If provided data from a specific period will be returned.</param>
+    /// <param name="date">Optional date parameter. If provided the status of the statistics on that date will be returned.</param>
     [HttpGet("{courseId}/statistics")]
     [Authorize(Policy = ApiConstants.LectorsOnlyPolicy)]
     [ProducesResponseType(typeof(CourseStatisticsModel), (int)HttpStatusCode.OK)]
     [ProducesResponseType((int)HttpStatusCode.BadRequest)]
     [ProducesResponseType((int)HttpStatusCode.Unauthorized)]
     [ProducesResponseType((int)HttpStatusCode.NotFound)]
-    public async Task<IActionResult> GetCourseStatistics(int courseId, [FromQuery] int? periodId = null)
+    public async Task<IActionResult> GetCourseStatistics(
+        int courseId,
+        [FromQuery] int? periodId = null,
+        [FromQuery] DateTime? date = null)
     {
         if (courseId < 1)
         {
             return BadRequest();
         }
 
+        DateTime? dateUtc = date?.ToUniversalTime();
+
         try
         {
-            var statsDto = await courseService.GetCourseStatisticsAsync(courseId, periodId);
+            var statsDto = await courseService.GetCourseStatisticsAsync(courseId, periodId, dateUtc);
             var model = courseConverter.ToCourseStatisticsModel(statsDto);
             return Ok(model);
         }

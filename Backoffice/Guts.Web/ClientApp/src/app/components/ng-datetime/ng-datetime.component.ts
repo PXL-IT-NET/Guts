@@ -14,7 +14,7 @@ import { formatDateTimeLocal } from "../../util/date.util";
   standalone: false,
   selector: "app-ng-datetime",
   template:
-    '<input type="datetime-local" class="form-control" [value]="_dateString" (change)="onDateChange($event.target.value)" />',
+    '<input [attr.id]="inputId" type="datetime-local" class="form-control" [value]="_dateString" (change)="onDateChange($event.target.value)" />',
   changeDetection: ChangeDetectionStrategy.OnPush,
   providers: [
     {
@@ -35,6 +35,8 @@ export class NgDatetimeComponent implements ControlValueAccessor {
   }
 
   onChange: (value: Date) => void;
+
+  @Input() public inputId: string | null = null;
 
   @Input()
   public set date(d: Date | string | null) {
@@ -72,10 +74,10 @@ export class NgDatetimeComponent implements ControlValueAccessor {
   registerOnChange(fn: (value: Date) => void): void {
     this.onChange = fn;
   }
-  registerOnTouched(fn: any): void {
+  registerOnTouched(_fn: any): void {
     // ControlValueAccessor touch registration callback placeholder
   }
-  setDisabledState?(isDisabled: boolean): void {
+  setDisabledState?(_isDisabled: boolean): void {
     // ControlValueAccessor disabled state placeholder
   }
 }

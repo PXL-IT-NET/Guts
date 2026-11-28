@@ -40,4 +40,15 @@ describe("NgDatetimeComponent", () => {
     component.onDateChange("not-a-date");
     expect(changeSpy).not.toHaveBeenCalled();
   });
+
+  it("should bind optional inputId to the underlying datetime-local input element", () => {
+    fixture.detectChanges();
+    const inputEl: HTMLInputElement =
+      fixture.nativeElement.querySelector("input");
+    expect(inputEl.getAttribute("id")).toBeNull();
+
+    fixture.componentRef.setInput("inputId", "course-stats-status-date");
+    fixture.detectChanges();
+    expect(inputEl.getAttribute("id")).toBe("course-stats-status-date");
+  });
 });

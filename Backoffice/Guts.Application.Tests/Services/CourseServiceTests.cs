@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
@@ -173,6 +174,38 @@ public class CourseServiceTests
         Assert.That(secondStudent.TotalPassedTests, Is.EqualTo(1));
         Assert.That(secondStudent.TotalTests, Is.EqualTo(6));
         Assert.That(secondStudent.CompletionPercentage, Is.EqualTo(16.67));
+    }
+
+    [Test]
+    public async Task GetCourseStatisticsAsync_WithDateUtc_ShouldForwardDateUtcToTestResultRepository()
+    {
+        // Arrange
+        var course = new CourseBuilder().WithId().Build();
+        var period = new PeriodBuilder().WithId().Build();
+        var chapter = new ChapterBuilder().WithId().WithCode("ch01").WithAssignments(1, 2).Build();
+        var assignment = chapter.Assignments.First();
+        var cutoffUtc = new DateTime(2026, 10, 15, 18, 30, 0, DateTimeKind.Utc);
+
+        _courseRepositoryMock.Setup(repo => repo.GetByIdAsync(course.Id)).ReturnsAsync(course);
+        _periodRepositoryMock.Setup(repo => repo.GetPeriodAsync(period.Id)).ReturnsAsync(period);
+        _chapterRepositoryMock.Setup(repo => repo.GetByCourseIdWithAssignmentsAndTestsAsync(course.Id, period.Id))
+            .ReturnsAsync([chapter]);
+        _testResultRepositoryMock
+            .Setup(repo => repo.GetLastTestResultsOfAssignmentsAsync(
+                It.Is<int[]>(ids => ids.SequenceEqual(new[] { assignment.Id })),
+                cutoffUtc))
+            .ReturnsAsync([]);
+
+        // Act
+        var result = await _service.GetCourseStatisticsAsync(course.Id, period.Id, cutoffUtc);
+
+        // Assert
+        Assert.That(result.Students, Is.Empty);
+        _testResultRepositoryMock.Verify(
+            repo => repo.GetLastTestResultsOfAssignmentsAsync(
+                It.Is<int[]>(ids => ids.SequenceEqual(new[] { assignment.Id })),
+                cutoffUtc),
+            Times.Once);
     }
 
     [Test]

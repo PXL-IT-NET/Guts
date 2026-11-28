@@ -154,7 +154,7 @@ public class CourseControllerTests
     [Test]
     public async Task GetCourseStatistics_WhenCourseNotFound_ShouldReturnNotFound()
     {
-        _courseServiceMock.Setup(s => s.GetCourseStatisticsAsync(It.IsAny<int>(), It.IsAny<int?>()))
+        _courseServiceMock.Setup(s => s.GetCourseStatisticsAsync(It.IsAny<int>(), It.IsAny<int?>(), It.IsAny<DateTime?>()))
             .ThrowsAsync(new DataNotFoundException());
 
         var result = await _controller.GetCourseStatistics(10, 5) as NotFoundResult;
@@ -169,7 +169,7 @@ public class CourseControllerTests
         var dto = new CourseStatisticsDto { CourseId = courseId };
         var model = new CourseStatisticsModel { CourseId = courseId };
 
-        _courseServiceMock.Setup(s => s.GetCourseStatisticsAsync(courseId, periodId))
+        _courseServiceMock.Setup(s => s.GetCourseStatisticsAsync(courseId, periodId, null))
             .ReturnsAsync(dto);
         _courseConverterMock.Setup(c => c.ToCourseStatisticsModel(dto))
             .Returns(model);
@@ -177,6 +177,28 @@ public class CourseControllerTests
         var actionResult = await _controller.GetCourseStatistics(courseId, periodId) as OkObjectResult;
         Assert.That(actionResult, Is.Not.Null);
         Assert.That(actionResult.Value, Is.SameAs(model));
+        _courseServiceMock.Verify(s => s.GetCourseStatisticsAsync(courseId, periodId, null), Times.Once);
+    }
+
+    [Test]
+    public async Task GetCourseStatistics_WithDate_ShouldConvertToUtcAndForwardToService()
+    {
+        int courseId = 12;
+        int periodId = 3;
+        var localDate = new DateTime(2026, 11, 20, 14, 30, 0, DateTimeKind.Local);
+        var expectedUtc = localDate.ToUniversalTime();
+        var dto = new CourseStatisticsDto { CourseId = courseId };
+        var model = new CourseStatisticsModel { CourseId = courseId };
+
+        _courseServiceMock.Setup(s => s.GetCourseStatisticsAsync(courseId, periodId, expectedUtc))
+            .ReturnsAsync(dto);
+        _courseConverterMock.Setup(c => c.ToCourseStatisticsModel(dto))
+            .Returns(model);
+
+        var actionResult = await _controller.GetCourseStatistics(courseId, periodId, localDate) as OkObjectResult;
+        Assert.That(actionResult, Is.Not.Null);
+        Assert.That(actionResult.Value, Is.SameAs(model));
+        _courseServiceMock.Verify(s => s.GetCourseStatisticsAsync(courseId, periodId, expectedUtc), Times.Once);
     }
 
     [Test]

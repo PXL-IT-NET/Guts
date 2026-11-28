@@ -60,6 +60,22 @@ export class CourseStatisticsComponent implements OnInit, OnDestroy {
     this._selectedPeriod.set(v);
   }
 
+  private readonly _selectedDate = signal<Date>(new Date());
+  public get selectedDate(): Date {
+    return this._selectedDate();
+  }
+  public set selectedDate(v: Date) {
+    this._selectedDate.set(v);
+  }
+
+  private readonly _isCustomDate = signal<boolean>(false);
+  public get isCustomDate(): boolean {
+    return this._isCustomDate();
+  }
+  public set isCustomDate(v: boolean) {
+    this._isCustomDate.set(v);
+  }
+
   private readonly _sortField = signal<CourseStatisticsSortField>("lastName");
   public get sortField(): CourseStatisticsSortField {
     return this._sortField();
@@ -125,6 +141,9 @@ export class CourseStatisticsComponent implements OnInit, OnDestroy {
     this.periodSubscription = this.periodProvider.period$.subscribe(
       (period) => {
         this.selectedPeriod = period;
+        this.selectedDate = this.resolveDefaultStatusDate(period);
+        this.isCustomDate = false;
+        this._expandedStudentIds.set(new Set());
         if (this.courseId > 0) {
           this.loadStatistics();
         }
@@ -137,6 +156,36 @@ export class CourseStatisticsComponent implements OnInit, OnDestroy {
     this.userProfileSubscription?.unsubscribe();
   }
 
+  public resolveDefaultStatusDate(period: IPeriodModel | null): Date {
+    if (period && !period.isActive && period.until) {
+      const untilDate = new Date(period.until);
+      if (!Number.isNaN(untilDate.getTime())) {
+        if (
+          untilDate.getHours() === 0 &&
+          untilDate.getMinutes() === 0 &&
+          untilDate.getSeconds() === 0 &&
+          untilDate.getMilliseconds() === 0
+        ) {
+          untilDate.setHours(23, 59, 59, 999);
+        }
+        return untilDate;
+      }
+    }
+    return new Date();
+  }
+
+  public onStatusDateChange(date: Date): void {
+    this.selectedDate = date;
+    this.isCustomDate = true;
+    this.loadStatistics();
+  }
+
+  public resetStatusDate(): void {
+    this.selectedDate = this.resolveDefaultStatusDate(this.selectedPeriod);
+    this.isCustomDate = false;
+    this.loadStatistics();
+  }
+
   public loadStatistics(): void {
     if (!this.courseId || this.courseId <= 0) return;
 
@@ -144,7 +193,7 @@ export class CourseStatisticsComponent implements OnInit, OnDestroy {
     const periodId = this.selectedPeriod?.id ?? 0;
 
     this.courseService
-      .getCourseStatistics(this.courseId, periodId)
+      .getCourseStatistics(this.courseId, periodId, this.selectedDate)
       .subscribe((result) => {
         this.loading = false;
         if (result.success) {

@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using Guts.Application.Dtos;
@@ -12,5 +13,5 @@ public interface ICourseService
     Task<Course> CreateCourseAsync(string code, string name);
     Task<Course> UpdateCourseAsync(int courseId, string code, string name);
     Task<DeletionJobDto> DeleteCourseAsync(int courseId);
-    Task<CourseStatisticsDto> GetCourseStatisticsAsync(int courseId, int? periodId = null);
+    Task<CourseStatisticsDto> GetCourseStatisticsAsync(int courseId, int? periodId = null, DateTime? dateUtc = null);
 }

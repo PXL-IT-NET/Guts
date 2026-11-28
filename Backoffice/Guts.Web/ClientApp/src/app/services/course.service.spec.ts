@@ -52,6 +52,25 @@ describe("CourseService", () => {
       .subscribe((res) => expect(res.success).toBeTrue());
     httpMock.expectOne("api/courses/5/statistics?periodId=2").flush({});
 
+    const cutoffDate = new Date("2026-10-15T14:30:00.000Z");
+    service
+      .getCourseStatistics(5, 0, cutoffDate)
+      .subscribe((res) => expect(res.success).toBeTrue());
+    httpMock
+      .expectOne(
+        "api/courses/5/statistics?date=2026-10-15T14%3A30%3A00.000Z",
+      )
+      .flush({});
+
+    service
+      .getCourseStatistics(5, 2, "2026-10-15T16:30:00+02:00")
+      .subscribe((res) => expect(res.success).toBeTrue());
+    httpMock
+      .expectOne(
+        "api/courses/5/statistics?periodId=2&date=2026-10-15T16%3A30%3A00%2B02%3A00",
+      )
+      .flush({});
+
     service
       .getCourseStatistics(5)
       .subscribe((res) => expect(res.success).toBeFalse());

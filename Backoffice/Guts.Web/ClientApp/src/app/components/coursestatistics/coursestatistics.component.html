@@ -2,29 +2,55 @@
   <app-loading-overlay [show]="loading"></app-loading-overlay>
 
   @if (model) {
-    <!-- Overview stats chips -->
+    <!-- Overview stats chips + Status on filter -->
     <div class="row g-2 mb-3">
       <div class="col-sm-6 col-md-3">
-        <div class="card bg-light border-0">
-          <div class="card-body p-2 text-center">
+        <div class="card bg-light border-0 h-100">
+          <div class="card-body p-2 text-center d-flex flex-column justify-content-center">
             <small class="text-muted d-block">Assignments</small>
             <strong class="fs-5">{{ model.totalAssignments }}</strong>
           </div>
         </div>
       </div>
       <div class="col-sm-6 col-md-3">
-        <div class="card bg-light border-0">
-          <div class="card-body p-2 text-center">
+        <div class="card bg-light border-0 h-100">
+          <div class="card-body p-2 text-center d-flex flex-column justify-content-center">
             <small class="text-muted d-block">Total tests</small>
             <strong class="fs-5">{{ model.totalTests }}</strong>
           </div>
         </div>
       </div>
       <div class="col-sm-6 col-md-3">
-        <div class="card bg-light border-0">
-          <div class="card-body p-2 text-center">
+        <div class="card bg-light border-0 h-100">
+          <div class="card-body p-2 text-center d-flex flex-column justify-content-center">
             <small class="text-muted d-block">Students with results</small>
             <strong class="fs-5">{{ model.students.length }}</strong>
+          </div>
+        </div>
+      </div>
+      <div class="col-sm-6 col-md-3">
+        <div class="card bg-white border h-100 status-on-card">
+          <div class="card-body p-2 d-flex flex-column justify-content-center">
+            <div class="d-flex justify-content-between align-items-center mb-1">
+              <label for="course-stats-status-date" class="small text-muted mb-0">
+                Status on
+              </label>
+              @if (isCustomDate) {
+                <button
+                  type="button"
+                  class="btn btn-link btn-sm p-0 text-decoration-none"
+                  aria-label="Reset Status on date"
+                  (click)="resetStatusDate()"
+                >
+                  Reset
+                </button>
+              }
+            </div>
+            <app-ng-datetime
+              inputId="course-stats-status-date"
+              [date]="selectedDate"
+              (dateChange)="onStatusDateChange($event)"
+            ></app-ng-datetime>
           </div>
         </div>
       </div>
@@ -33,7 +59,11 @@
     @if (model.students.length === 0) {
       <div class="alert alert-info">
         <span class="bi bi-info-circle me-1"></span>
-        <span>No student test results have been submitted for this course in this period yet.</span>
+        @if (isCustomDate) {
+          <span>No student test results had been submitted for this course by the selected date.</span>
+        } @else {
+          <span>No student test results have been submitted for this course in this period yet.</span>
+        }
       </div>
     }
 

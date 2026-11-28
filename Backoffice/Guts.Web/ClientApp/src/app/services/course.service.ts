@@ -53,11 +53,19 @@ export class CourseService {
   public getCourseStatistics(
     courseId: number,
     periodId: number = 0,
+    date?: Date | string | null,
   ): Observable<GetResult<ICourseStatisticsModel>> {
-    let url = `api/courses/${courseId}/statistics`;
+    const searchParams = new URLSearchParams();
     if (periodId > 0) {
-      url += `?periodId=${periodId}`;
+      searchParams.set("periodId", String(periodId));
     }
+    if (date) {
+      searchParams.set("date", date instanceof Date ? date.toISOString() : date);
+    }
+    const queryString = searchParams.toString();
+    const url = queryString
+      ? `api/courses/${courseId}/statistics?${queryString}`
+      : `api/courses/${courseId}/statistics`;
     return this.http.get<ICourseStatisticsModel>(url).pipe(
       map((model) => GetResult.success<ICourseStatisticsModel>(model)),
       catchError((errorResponse: HttpErrorResponse) => {

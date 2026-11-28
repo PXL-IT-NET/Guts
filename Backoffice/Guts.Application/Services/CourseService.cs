@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
@@ -57,7 +58,7 @@ internal class CourseService(
             job => courseRepository.QueueDeletionAsync(course, job));
     }
 
-    public async Task<CourseStatisticsDto> GetCourseStatisticsAsync(int courseId, int? periodId = null)
+    public async Task<CourseStatisticsDto> GetCourseStatisticsAsync(int courseId, int? periodId = null, DateTime? dateUtc = null)
     {
         var course = await courseRepository.GetByIdAsync(courseId);
         var period = await periodRepository.GetPeriodAsync(periodId);
@@ -69,7 +70,7 @@ internal class CourseService(
         if (assignments.Count > 0)
         {
             var assignmentIds = assignments.Select(a => a.Id).ToArray();
-            lastTestResults = await testResultRepository.GetLastTestResultsOfAssignmentsAsync(assignmentIds, null);
+            lastTestResults = await testResultRepository.GetLastTestResultsOfAssignmentsAsync(assignmentIds, dateUtc);
         }
 
         var report = courseProgressCalculator.CalculateProgress(course, [.. chapters], [.. lastTestResults]);

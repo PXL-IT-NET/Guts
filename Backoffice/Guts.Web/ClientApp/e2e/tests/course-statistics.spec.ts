@@ -1,6 +1,7 @@
 import { test, expect } from "../fixtures/auth.fixture";
 import {
   mockCourseStatistics,
+  mockPeriodsWithPast,
   setupCourseApiMocks,
 } from "../mocks/course.mocks";
 import { CoursePage } from "../pages/course.po";
@@ -106,5 +107,147 @@ test.describe("Course Statistics Visualization", () => {
 
     await expect(studentPage).not.toHaveURL(/\/courses\/1\/statistics/);
     await expect(statsPage.studentRows).toHaveCount(0);
+  });
+
+  test("lector filters by 'Status on' date while preserving expanded student accordion, sees custom-date empty state, and resets", async ({
+    teacherPage,
+  }) => {
+    await setupCourseApiMocks(teacherPage);
+
+    const requestedDates: (string | null)[] = [];
+    await teacherPage.route(
+      "**/api/courses/1/statistics**",
+      async (route) => {
+        const parsedUrl = new URL(route.request().url());
+        const dateParam = parsedUrl.searchParams.get("date");
+        requestedDates.push(dateParam);
+
+        if (dateParam?.startsWith("2025-09-01")) {
+          await route.fulfill({
+            status: 200,
+            contentType: "application/json",
+            body: JSON.stringify({ ...mockCourseStatistics, students: [] }),
+          });
+          return;
+        }
+
+        if (dateParam?.startsWith("2025-11-15")) {
+          const checkpointStats = {
+            ...mockCourseStatistics,
+            students: mockCourseStatistics.students.map((s) =>
+              s.lastName === "Alpha"
+                ? {
+                    ...s,
+                    assignmentsWorkedOn: 2,
+                    totalPassedTests: 5,
+                    completionPercentage: 50,
+                  }
+                : s,
+            ),
+          };
+          await route.fulfill({
+            status: 200,
+            contentType: "application/json",
+            body: JSON.stringify(checkpointStats),
+          });
+          return;
+        }
+
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify(mockCourseStatistics),
+        });
+      },
+    );
+
+    const statsPage = new CourseStatisticsPage(teacherPage);
+    await statsPage.goto(1);
+
+    await expect(statsPage.statusOnCard).toBeVisible();
+    await expect(statsPage.statusDateInput).toBeVisible();
+    await expect(statsPage.resetDateButton).toHaveCount(0);
+    expect(requestedDates[0]).toBeTruthy();
+
+    // Expand Alice Alpha's accordion row (currently 100%)
+    await expect(statsPage.studentRowByLastName("Alpha")).toContainText("100%");
+    await statsPage.studentRowByLastName("Alpha").click();
+    await expect(statsPage.expandedBreakdownCard).toContainText(
+      "Assignment breakdown for Alpha Alice",
+    );
+
+    // Filter to checkpoint date 2025-11-15 -> Alice updates to 50% and accordion stays expanded
+    await statsPage.statusDateInput.fill("2025-11-15T12:00");
+    await statsPage.statusDateInput.dispatchEvent("change");
+
+    await expect(statsPage.resetDateButton).toBeVisible();
+    await expect(statsPage.studentRowByLastName("Alpha")).toContainText("50%");
+    await expect(statsPage.expandedBreakdownCard).toContainText(
+      "Assignment breakdown for Alpha Alice",
+    );
+
+    // Filter to date prior to any submissions -> custom-date empty state, filter + Reset stay visible
+    await statsPage.statusDateInput.fill("2025-09-01T08:00");
+    await statsPage.statusDateInput.dispatchEvent("change");
+
+    await expect(statsPage.statusOnCard).toBeVisible();
+    await expect(statsPage.resetDateButton).toBeVisible();
+    await expect(statsPage.emptyStateAlert).toContainText(
+      "No student test results had been submitted for this course by the selected date.",
+    );
+    await expect(statsPage.studentRows).toHaveCount(0);
+
+    // Click Reset -> restores default results and hides Reset button
+    await statsPage.resetDateButton.click();
+
+    await expect(statsPage.resetDateButton).toHaveCount(0);
+    await expect(statsPage.studentRows).toHaveCount(2);
+    await expect(statsPage.studentRowByLastName("Alpha")).toContainText("100%");
+  });
+
+  test("switching to a past academic period defaults 'Status on' to end-of-day of period.until", async ({
+    teacherPage,
+  }) => {
+    await setupCourseApiMocks(teacherPage);
+    await teacherPage.route("**/api/periods", async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(mockPeriodsWithPast),
+      });
+    });
+
+    const requestedPeriodIds: (string | null)[] = [];
+    await teacherPage.route(
+      "**/api/courses/1/statistics**",
+      async (route) => {
+        const parsedUrl = new URL(route.request().url());
+        requestedPeriodIds.push(parsedUrl.searchParams.get("periodId"));
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify(mockCourseStatistics),
+        });
+      },
+    );
+
+    const statsPage = new CourseStatisticsPage(teacherPage);
+    await statsPage.goto(1);
+
+    await expect(statsPage.studentRows).toHaveCount(2);
+
+    // Open navbar period dropdown and select past period 2024-2025 (until: 2025-08-31T00:00:00)
+    await teacherPage
+      .locator("header .nav-item.dropdown button.dropdown-toggle", {
+        hasText: "2025-2026",
+      })
+      .click();
+    await teacherPage
+      .locator("header .dropdown-item", { hasText: "2024-2025" })
+      .click();
+
+    await expect(statsPage.statusDateInput).toHaveValue("2025-08-31T23:59");
+    await expect(statsPage.resetDateButton).toHaveCount(0);
+    expect(requestedPeriodIds).toContain("2");
   });
 });
