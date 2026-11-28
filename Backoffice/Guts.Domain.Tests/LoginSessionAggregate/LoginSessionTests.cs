@@ -17,7 +17,7 @@ public class LoginSessionTests
     }
 
     [Test]
-    public void Create_ValidIp_InitializesSessionWithGuidsAndActiveState()
+    public void Create_ValidIp_InitializesSessionWithCsprngTokenAndActiveState()
     {
         var now = new DateTime(2026, 3, 1, 12, 0, 0, DateTimeKind.Utc);
         var session = LoginSession.Create("192.168.1.1", now);
@@ -27,7 +27,7 @@ public class LoginSessionTests
         Assert.That(session.IsCancelled, Is.False);
         Assert.That(session.LoginToken, Is.Null);
         Assert.That(session.PublicIdentifier, Has.Length.EqualTo(36));
-        Assert.That(session.SessionToken, Has.Length.EqualTo(36));
+        Assert.That(session.SessionToken, Has.Length.EqualTo(64));
         Assert.That(session.PublicIdentifier, Is.Not.EqualTo(session.SessionToken));
     }
 
@@ -57,7 +57,27 @@ public class LoginSessionTests
     {
         var session = LoginSession.Create("127.0.0.1");
 
-        Assert.Throws<ContractException>(() => session.AttachLoginToken(invalidToken));
+        Assert.Throws<ContractException>(() => session.AttachLoginToken(invalidToken, "127.0.0.1"));
+    }
+
+    [TestCase("")]
+    [TestCase("   ")]
+    [TestCase(null)]
+    [TestCase("10.0.0.2")]
+    public void AttachLoginToken_DifferentOrEmptyIpAddress_ThrowsContractException(string otherIp)
+    {
+        var session = LoginSession.Create("127.0.0.1");
+
+        Assert.Throws<ContractException>(() => session.AttachLoginToken("valid-token", otherIp));
+    }
+
+    [Test]
+    public void AttachLoginToken_WhenAlreadyAttached_ThrowsContractException()
+    {
+        var session = LoginSession.Create("127.0.0.1");
+        session.AttachLoginToken("first-token", "127.0.0.1");
+
+        Assert.Throws<ContractException>(() => session.AttachLoginToken("second-token", "127.0.0.1"));
     }
 
     [Test]
@@ -66,7 +86,7 @@ public class LoginSessionTests
         var session = LoginSession.Create("127.0.0.1");
         session.Cancel();
 
-        Assert.Throws<ContractException>(() => session.AttachLoginToken("valid-token"));
+        Assert.Throws<ContractException>(() => session.AttachLoginToken("valid-token", "127.0.0.1"));
     }
 
     [Test]
@@ -74,19 +94,19 @@ public class LoginSessionTests
     {
         var createdAt = new DateTime(2026, 1, 1, 10, 0, 0, DateTimeKind.Utc);
         var session = LoginSession.Create("127.0.0.1", createdAt);
-        var twoHoursLater = createdAt.AddHours(2);
+        var expiredTime = createdAt.AddMinutes(11);
 
-        Assert.Throws<ContractException>(() => session.AttachLoginToken("valid-token", twoHoursLater));
+        Assert.Throws<ContractException>(() => session.AttachLoginToken("valid-token", "127.0.0.1", expiredTime));
     }
 
     [Test]
-    public void AttachLoginToken_WhenActiveAndNotExpired_SetsTrimmedToken()
+    public void AttachLoginToken_WhenActiveSameIpAndNotExpired_SetsTrimmedToken()
     {
         var createdAt = new DateTime(2026, 1, 1, 10, 0, 0, DateTimeKind.Utc);
         var session = LoginSession.Create("127.0.0.1", createdAt);
-        var tenMinutesLater = createdAt.AddMinutes(10);
+        var fiveMinutesLater = createdAt.AddMinutes(5);
 
-        session.AttachLoginToken("  my-auth-token  ", tenMinutesLater);
+        session.AttachLoginToken("  my-auth-token  ", "127.0.0.1", fiveMinutesLater);
 
         Assert.That(session.LoginToken, Is.EqualTo("my-auth-token"));
     }
@@ -97,12 +117,12 @@ public class LoginSessionTests
         var createdAt = new DateTime(2026, 1, 1, 10, 0, 0, DateTimeKind.Utc);
         var session = LoginSession.Create("127.0.0.1", createdAt);
 
-        // Within 1 hour default window
-        Assert.That(session.IsExpired(createdAt.AddMinutes(59)), Is.False);
+        // Within 10 minute default window
+        Assert.That(session.IsExpired(createdAt.AddMinutes(9)), Is.False);
 
-        // Exactly at or after 1 hour default window
+        // Exactly at or after 10 minute default window
+        Assert.That(session.IsExpired(createdAt.AddMinutes(10)), Is.True);
         Assert.That(session.IsExpired(createdAt.AddHours(1)), Is.True);
-        Assert.That(session.IsExpired(createdAt.AddHours(2)), Is.True);
 
         // Custom timeout (30 minutes)
         Assert.That(session.IsExpired(createdAt.AddMinutes(29), TimeSpan.FromMinutes(30)), Is.False);

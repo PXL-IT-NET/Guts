@@ -10,6 +10,7 @@ using Guts.Application.Services;
 using Guts.Common;
 using Guts.Domain.CourseAggregate;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.RateLimiting;
 using NUnit.Framework;
 using static ArchUnitNET.Fluent.ArchRuleDefinition;
 
@@ -197,6 +198,27 @@ public class ArchitectureTests
             unsecuredControllers,
             Is.Empty,
             () => $"All API controllers must either inherit from Guts.Api.Controllers.ControllerBase or explicitly declare [Authorize]/[AllowAnonymous] on the class or all actions: {string.Join(", ", unsecuredControllers)}");
+    }
+
+    [Test]
+    public void AuthControllerAnonymousActions_ShouldDeclareRateLimiting()
+    {
+        var anonymousActions = typeof(AuthController)
+            .GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly)
+            .Where(m => !m.IsSpecialName && m.GetCustomAttributes<AllowAnonymousAttribute>(inherit: true).Any())
+            .ToList();
+
+        Assert.That(anonymousActions, Is.Not.Empty, "Expected [AllowAnonymous] actions on AuthController.");
+
+        var unthrottledActions = anonymousActions
+            .Where(m => !m.GetCustomAttributes<EnableRateLimitingAttribute>(inherit: true).Any())
+            .Select(m => m.Name)
+            .ToList();
+
+        Assert.That(
+            unthrottledActions,
+            Is.Empty,
+            () => $"All [AllowAnonymous] actions on AuthController must declare [EnableRateLimiting]: {string.Join(", ", unthrottledActions)}");
     }
 
     [Test]

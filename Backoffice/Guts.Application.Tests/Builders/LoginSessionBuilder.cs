@@ -13,7 +13,7 @@ public class LoginSessionBuilder
         _random = new Random();
         _session = new LoginSession
         {
-            CreateDateTime = DateTime.UtcNow.AddMinutes(-1 * _random.Next(1, 30)),
+            CreateDateTime = DateTime.UtcNow.AddMinutes(-1 * _random.Next(1, 5)),
             IpAddress = Guid.NewGuid().ToString(),
             IsCancelled = false,
             LoginToken = null,
@@ -31,6 +31,12 @@ public class LoginSessionBuilder
     public LoginSessionBuilder WithCreationDateTime(DateTime dateTime)
     {
         _session.CreateDateTime = dateTime;
+        return this;
+    }
+
+    public LoginSessionBuilder WithLoginToken(string loginToken)
+    {
+        _session.LoginToken = loginToken;
         return this;
     }
 

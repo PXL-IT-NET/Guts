@@ -10,7 +10,19 @@ internal class LoginSessionService(ILoginSesssionRepository loginSesssionReposit
 {
     public async Task<LoginSession> GetSessionAsync(string publicIdentifier, string clientIpAddress, string sessionToken = null)
     {
-        return await loginSesssionRepository.GetSingleAsync(publicIdentifier, clientIpAddress, sessionToken);
+        var session = await loginSesssionRepository.GetSingleAsync(publicIdentifier, clientIpAddress, sessionToken);
+        if (session.IsExpired(DateTime.UtcNow))
+        {
+            await loginSesssionRepository.DeleteAsync(session);
+            throw new DataNotFoundException();
+        }
+
+        if (!string.IsNullOrEmpty(session.LoginToken))
+        {
+            await loginSesssionRepository.DeleteAsync(session);
+        }
+
+        return session;
     }
 
     public async Task<LoginSession> CreateSessionAsync(string clientIpAddress)
@@ -34,10 +46,10 @@ internal class LoginSessionService(ILoginSesssionRepository loginSesssionReposit
         await loginSesssionRepository.UpdateAsync(session);
     }
 
-    public async Task SetLoginTokenForSessionAsync(string publicIdentifier, string loginToken)
+    public async Task SetLoginTokenForSessionAsync(string publicIdentifier, string clientIpAddress, string loginToken)
     {
-        var session = await loginSesssionRepository.GetSingleAsync(publicIdentifier);
-        session.AttachLoginToken(loginToken);
+        var session = await loginSesssionRepository.GetSingleAsync(publicIdentifier, clientIpAddress);
+        session.AttachLoginToken(loginToken, clientIpAddress);
         await loginSesssionRepository.UpdateAsync(session);
     }
 }

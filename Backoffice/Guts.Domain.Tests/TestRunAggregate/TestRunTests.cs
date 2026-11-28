@@ -99,5 +99,16 @@ public class TestRunTests
         Assert.That(result.CreateDateTime, Is.EqualTo(timestamp));
         Assert.That(run.TestResults, Has.Count.EqualTo(1));
     }
+
+    [Test]
+    public void CanBeViewedBy_ShouldAllowOwnerOrLectorOrAdminAndDenyOtherUsers()
+    {
+        var run = new TestRun { Id = 1, UserId = 42 };
+
+        Assert.That(run.CanBeViewedBy(42, isLectorOrAdmin: false), Is.True);
+        Assert.That(run.CanBeViewedBy(99, isLectorOrAdmin: false), Is.False);
+        Assert.That(run.CanBeViewedBy(0, isLectorOrAdmin: false), Is.False);
+        Assert.That(run.CanBeViewedBy(99, isLectorOrAdmin: true), Is.True);
+    }
 }
 

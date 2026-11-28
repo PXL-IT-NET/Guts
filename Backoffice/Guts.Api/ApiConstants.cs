@@ -41,6 +41,16 @@ public static class ApiConstants
     public const string QuartzDashboardAdminPolicy = "QuartzDashboardAdminPolicy";
 
     /// <summary>
+    /// Rate limiting policy applied to anonymous authentication endpoints to prevent brute-force and abuse.
+    /// </summary>
+    public const string AuthRateLimitPolicy = "AuthRateLimitPolicy";
+
+    /// <summary>
+    /// Rate limiting policy applied to IDE login session polling endpoints (partitioned per IP and session).
+    /// </summary>
+    public const string LoginSessionPollRateLimitPolicy = "LoginSessionPollRateLimitPolicy";
+
+    /// <summary>
     /// Builds an environment-scoped cookie name so co-hosted environments on the same host
     /// (e.g., Production at '/' and Staging at '/staging') never collide on Request.Cookies.
     /// </summary>

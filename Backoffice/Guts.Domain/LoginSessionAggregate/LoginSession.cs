@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
+using System.Security.Cryptography;
 using Guts.Common;
 
 namespace Guts.Domain.LoginSessionAggregate;
@@ -9,7 +10,7 @@ public class LoginSession : AggregateRoot
 {
     public int Id { get; set; }
 
-    public static readonly TimeSpan DefaultExpirationTimeout = TimeSpan.FromHours(1);
+    public static readonly TimeSpan DefaultExpirationTimeout = TimeSpan.FromMinutes(10);
 
     [Required]
     public string PublicIdentifier { get; internal set; }
@@ -37,7 +38,7 @@ public class LoginSession : AggregateRoot
         return new LoginSession
         {
             PublicIdentifier = Guid.NewGuid().ToString(),
-            SessionToken = Guid.NewGuid().ToString(),
+            SessionToken = Convert.ToHexString(RandomNumberGenerator.GetBytes(32)),
             IpAddress = ipAddress.Trim(),
             IsCancelled = false,
             LoginToken = null,
@@ -51,10 +52,15 @@ public class LoginSession : AggregateRoot
         IsCancelled = true;
     }
 
-    public void AttachLoginToken(string loginToken, DateTime? now = null)
+    public void AttachLoginToken(string loginToken, string clientIpAddress, DateTime? now = null)
     {
         Contracts.Require(!string.IsNullOrWhiteSpace(loginToken), "Login token cannot be empty.");
+        Contracts.Require(!string.IsNullOrWhiteSpace(clientIpAddress), "IP address cannot be empty.");
+        Contracts.Require(
+            string.Equals(IpAddress, clientIpAddress.Trim(), StringComparison.Ordinal),
+            "Login session can only be completed from the same IP address that initiated it.");
         Contracts.Require(!IsCancelled, "Cannot attach a login token to a cancelled session.");
+        Contracts.Require(string.IsNullOrEmpty(LoginToken), "A login token has already been attached to this session.");
         Contracts.Require(!IsExpired(now ?? DateTime.UtcNow), "Cannot attach a login token to an expired session.");
 
         LoginToken = loginToken.Trim();

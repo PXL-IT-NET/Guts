@@ -20,9 +20,11 @@ using Guts.Api.Models;
 using Guts.Domain.RoleAggregate;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc.Authorization;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Hosting;
 using NSwag.Generation.Processors.Security;
 using Quartz;
+using System.Threading.RateLimiting;
 
 namespace Guts.Api;
 
@@ -152,6 +154,44 @@ public class Startup(IConfiguration configuration, IWebHostEnvironment environme
 
         services.AddMemoryCache();
 
+        int authPermitLimit = Configuration.GetValue("RateLimiting:AuthPermitLimit", 30);
+        int loginSessionPollPermitLimit = Configuration.GetValue("RateLimiting:LoginSessionPollPermitLimit", 200);
+
+        services.AddRateLimiter(options =>
+        {
+            options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+
+            options.AddPolicy(ApiConstants.AuthRateLimitPolicy, httpContext =>
+            {
+                string partitionKey = httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+                return RateLimitPartition.GetSlidingWindowLimiter(partitionKey, _ => new SlidingWindowRateLimiterOptions
+                {
+                    PermitLimit = authPermitLimit,
+                    Window = TimeSpan.FromMinutes(1),
+                    SegmentsPerWindow = 6,
+                    QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+                    QueueLimit = 0
+                });
+            });
+
+            options.AddPolicy(ApiConstants.LoginSessionPollRateLimitPolicy, httpContext =>
+            {
+                string clientIp = httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+                string sessionId = httpContext.Request.RouteValues.TryGetValue("publicIdentifier", out object value)
+                    ? value?.ToString() ?? string.Empty
+                    : string.Empty;
+                string partitionKey = $"{clientIp}:{sessionId}";
+                return RateLimitPartition.GetSlidingWindowLimiter(partitionKey, _ => new SlidingWindowRateLimiterOptions
+                {
+                    PermitLimit = loginSessionPollPermitLimit,
+                    Window = TimeSpan.FromMinutes(1),
+                    SegmentsPerWindow = 6,
+                    QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+                    QueueLimit = 0
+                });
+            });
+        });
+
         services.AddMcpServer()
             .WithHttpTransport(options =>
             {
@@ -208,6 +248,7 @@ public class Startup(IConfiguration configuration, IWebHostEnvironment environme
 
         app.UseAuthentication();
         app.UseAuthorization();
+        app.UseRateLimiter();
         app.UseAntiforgery();
 
         app.UseEndpoints(endpoints =>

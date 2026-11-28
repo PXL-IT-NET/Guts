@@ -42,9 +42,21 @@ public class TestRunController(
     [HttpGet("{id}")]
     [ProducesResponseType(typeof(SavedTestRunModel), (int)HttpStatusCode.OK)]
     [ProducesResponseType((int)HttpStatusCode.Unauthorized)]
+    [ProducesResponseType((int)HttpStatusCode.Forbidden)]
+    [ProducesResponseType((int)HttpStatusCode.NotFound)]
     public async Task<ActionResult> GetTestRun(int id)
     {
         var storedTestRun = await testRunService.GetTestRunAsync(id);
+        if (storedTestRun == null)
+        {
+            return NotFound();
+        }
+
+        if (!storedTestRun.CanBeViewedBy(GetUserId(), IsLector() || IsAdmin()))
+        {
+            return Forbid();
+        }
+
         var model = testRunConverter.ToTestRunModel(storedTestRun);
         return Ok(model);
     }

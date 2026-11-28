@@ -109,4 +109,25 @@ public class StringExtensionsTests
         // Assert
         Assert.That(result, Is.True);
     }
+
+    [TestCase("../evil.cs")]
+    [TestCase("folder/../../evil.cs")]
+    [TestCase(@"folder\..\evil.cs")]
+    [TestCase("./file.cs")]
+    [TestCase("/etc/passwd.txt")]
+    [TestCase(@"\Windows\win.ini")]
+    [TestCase(@"\\attacker\share\file.cs")]
+    [TestCase(@"C:\Windows\win.ini")]
+    [TestCase("folder/file:stream.cs")]
+    [TestCase("folder/file*.cs")]
+    [TestCase("   ")]
+    [TestCase("folder/")]
+    public void IsValidFilePath_TraversalRootedOrUnsafePath_ReturnsFalse(string unsafePath)
+    {
+        // Act
+        bool result = unsafePath.IsValidFilePath();
+
+        // Assert
+        Assert.That(result, Is.False);
+    }
 }

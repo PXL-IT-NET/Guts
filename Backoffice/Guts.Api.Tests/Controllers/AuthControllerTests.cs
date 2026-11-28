@@ -320,8 +320,50 @@ public class AuthControllerTests
 
         _userManagerMock.Verify(manager => manager.FindByNameAsync(model.Email), Times.Once);
         _userManagerMock.Verify(manager => manager.CheckPasswordAsync(existingUser, model.Password), Times.Once);
+        _userManagerMock.Verify(manager => manager.AccessFailedAsync(existingUser), Times.Once);
         _mailSenderMock.Verify(sender => sender.SendConfirmUserEmailMessageAsync(It.IsAny<User>(), It.IsAny<string>()), Times.Never);
 
+    }
+
+    [Test]
+    public async Task CreateToken_WhenUserIsLockedOut_ShouldReturnUnauthorizedWithoutCheckingPassword()
+    {
+        // Arrange
+        var model = new LoginModelBuilder().Build();
+        var lockedUser = new User { UserName = model.Email, EmailConfirmed = true };
+        _userManagerMock.Setup(manager => manager.FindByNameAsync(model.Email)).ReturnsAsync(lockedUser);
+        _userManagerMock.Setup(manager => manager.IsLockedOutAsync(lockedUser)).ReturnsAsync(true);
+
+        // Act
+        var result = await _controller.CreateToken(model);
+
+        // Assert
+        Assert.That(result, Is.InstanceOf<UnauthorizedResult>());
+        _userManagerMock.Verify(manager => manager.CheckPasswordAsync(It.IsAny<User>(), It.IsAny<string>()), Times.Never);
+        _accessPassFactoryMock.Verify(factory => factory.Create(It.IsAny<User>(), It.IsAny<IList<Claim>>(), It.IsAny<IList<string>>()), Times.Never);
+    }
+
+    [Test]
+    public async Task CreateToken_WhenCredentialsAreValidAndFailedAttemptsExist_ShouldResetAccessFailedCount()
+    {
+        // Arrange
+        var model = new LoginModelBuilder().Build();
+        var existingUser = new User { EmailConfirmed = true };
+        _userManagerMock.Setup(manager => manager.FindByNameAsync(model.Email)).ReturnsAsync(existingUser);
+        _userManagerMock.Setup(manager => manager.CheckPasswordAsync(existingUser, model.Password)).ReturnsAsync(true);
+        _userManagerMock.Setup(manager => manager.GetAccessFailedCountAsync(existingUser)).ReturnsAsync(3);
+        _userManagerMock.Setup(manager => manager.GetClaimsAsync(existingUser)).ReturnsAsync(new List<Claim>());
+        _userManagerMock.Setup(manager => manager.GetRolesAsync(existingUser)).ReturnsAsync(new List<string>());
+        _accessPassFactoryMock
+            .Setup(factory => factory.Create(existingUser, It.IsAny<IList<Claim>>(), It.IsAny<IList<string>>()))
+            .Returns(new TokenAccessPass { Token = Guid.NewGuid().ToString() });
+
+        // Act
+        var result = await _controller.CreateToken(model) as OkObjectResult;
+
+        // Assert
+        Assert.That(result, Is.Not.Null);
+        _userManagerMock.Verify(manager => manager.ResetAccessFailedCountAsync(existingUser), Times.Once);
     }
 
     [Test]
@@ -405,16 +447,18 @@ public class AuthControllerTests
         _accessPassFactoryMock.Verify(factory => factory.Create(existingUser, existingClaims, existingRoles), Times.Once);
 
         _loginSessionServiceMock.Verify(
-            service => service.SetLoginTokenForSessionAsync(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+            service => service.SetLoginTokenForSessionAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never);
 
         Assert.That(result.Value, Is.SameAs(createdAccesPass));
     }
 
     [Test]
-    public void CreateToken_ShoudSaveTokenToSessionIfASessionIsProvided()
+    public void CreateToken_ShoudSaveTokenToSessionWithClientIpIfASessionIsProvided()
     {
         //Arrange
         var model = new LoginModelBuilder().WithSession().Build();
+        var clientIp = "198.51.100.42";
+        _controller.ControllerContext = new ControllerContextBuilder().WithClientIp(clientIp).Build();
 
         var existingUser = new User
         {
@@ -442,8 +486,11 @@ public class AuthControllerTests
         Assert.That(result, Is.Not.Null);
 
         _loginSessionServiceMock.Verify(
-            service => service.SetLoginTokenForSessionAsync(model.LoginSessionPublicIdentifier,
-                createdAccesPass.Token), Times.Once);
+            service => service.SetLoginTokenForSessionAsync(
+                model.LoginSessionPublicIdentifier,
+                clientIp,
+                createdAccesPass.Token),
+            Times.Once);
 
         Assert.That(result.Value, Is.SameAs(createdAccesPass));
     }
@@ -970,7 +1017,7 @@ public class AuthControllerTests
 
         _mailSenderMock.Verify(s => s.SendLectorVerificationEmailMessageAsync(lockedLector, "verify-token-123"), Times.Once);
         _accessPassFactoryMock.Verify(f => f.Create(It.IsAny<User>(), It.IsAny<IList<Claim>>(), It.IsAny<IList<string>>()), Times.Never);
-        _loginSessionServiceMock.Verify(s => s.SetLoginTokenForSessionAsync(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+        _loginSessionServiceMock.Verify(s => s.SetLoginTokenForSessionAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never);
     }
 
     [Test]

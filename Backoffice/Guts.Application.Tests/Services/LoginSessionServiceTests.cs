@@ -56,7 +56,7 @@ public class LoginSessionServiceTests
     }
 
     [Test]
-    public void GetSessionAsync_ShouldUseRepo()
+    public void GetSessionAsync_WhenNoLoginTokenAttachedYet_ShouldReturnSessionWithoutDeletingIt()
     {
         //Arrange
         var ipAddress = "111.210.100.1";
@@ -77,6 +77,45 @@ public class LoginSessionServiceTests
         Assert.That(retrievedLoginSession, Is.EqualTo(existingSession));
 
         _loginSessionRepositoryMock.Verify(repo => repo.GetSingleAsync(publicIdentifier, ipAddress, sessionToken), Times.Once);
+        _loginSessionRepositoryMock.Verify(repo => repo.DeleteAsync(It.IsAny<LoginSession>()), Times.Never);
+    }
+
+    [Test]
+    public void GetSessionAsync_WhenLoginTokenIsAttached_ShouldReturnTokenAndConsumeSession()
+    {
+        // Arrange
+        var ipAddress = "111.210.100.1";
+        var existingSession = new LoginSessionBuilder().WithLoginToken("secret-jwt-token").Build();
+        _loginSessionRepositoryMock
+            .Setup(repo => repo.GetSingleAsync(existingSession.PublicIdentifier, ipAddress, existingSession.SessionToken))
+            .ReturnsAsync(existingSession);
+
+        // Act
+        var retrievedSession = _service.GetSessionAsync(existingSession.PublicIdentifier, ipAddress, existingSession.SessionToken).Result;
+
+        // Assert
+        Assert.That(retrievedSession.LoginToken, Is.EqualTo("secret-jwt-token"));
+        _loginSessionRepositoryMock.Verify(repo => repo.DeleteAsync(existingSession), Times.Once);
+    }
+
+    [Test]
+    public void GetSessionAsync_WhenSessionIsExpired_ShouldDeleteSessionAndThrowDataNotFound()
+    {
+        // Arrange
+        var ipAddress = "111.210.100.1";
+        var expiredSession = new LoginSessionBuilder()
+            .WithCreationDateTime(DateTime.UtcNow.AddMinutes(-15))
+            .WithLoginToken("expired-jwt")
+            .Build();
+        _loginSessionRepositoryMock
+            .Setup(repo => repo.GetSingleAsync(expiredSession.PublicIdentifier, ipAddress, expiredSession.SessionToken))
+            .ReturnsAsync(expiredSession);
+
+        // Act & Assert
+        Assert.That(
+            async () => await _service.GetSessionAsync(expiredSession.PublicIdentifier, ipAddress, expiredSession.SessionToken),
+            Throws.InstanceOf<DataNotFoundException>());
+        _loginSessionRepositoryMock.Verify(repo => repo.DeleteAsync(expiredSession), Times.Once);
     }
 
     [Test]
@@ -122,20 +161,20 @@ public class LoginSessionServiceTests
     }
 
     [Test]
-    public void CleanUpOldSessionsAsync_ShouldFindAllSessionsOlderThanOneHourAndDeleteThemInBulk()
+    public void CleanUpOldSessionsAsync_ShouldFindAllExpiredSessionsAndDeleteThemInBulk()
     {
         //Arrange
         var utcNow = DateTime.UtcNow;
         List<LoginSession> allSessions =
         [
             new LoginSessionBuilder().WithCreationDateTime(utcNow.AddHours(-25)).Build(),
-            new LoginSessionBuilder().WithCreationDateTime(utcNow.AddHours(-2)).Build(),
-            new LoginSessionBuilder().WithCreationDateTime(utcNow.AddMinutes(-55)).Build(),
+            new LoginSessionBuilder().WithCreationDateTime(utcNow.AddMinutes(-15)).Build(),
+            new LoginSessionBuilder().WithCreationDateTime(utcNow.AddMinutes(-5)).Build(),
             new LoginSessionBuilder().WithCreationDateTime(utcNow).Build()
         ];
 
         var sessionsThatShouldBeDeleted =
-            allSessions.Where(s => s.CreateDateTime < DateTime.UtcNow.AddHours(-1)).ToList();
+            allSessions.Where(s => s.CreateDateTime <= utcNow.Subtract(LoginSession.DefaultExpirationTimeout)).ToList();
 
         _loginSessionRepositoryMock.Setup(repo => repo.GetAllAsync()).ReturnsAsync(allSessions);
 
@@ -146,11 +185,12 @@ public class LoginSessionServiceTests
         _loginSessionRepositoryMock.Verify(repo => repo.GetAllAsync(), Times.Once);
         _loginSessionRepositoryMock.Verify(
             repo => repo.DeleteBulkAsync(It.Is((IEnumerable<LoginSession> sessions) =>
+                sessions.Count() == sessionsThatShouldBeDeleted.Count &&
                 sessions.All(s => sessionsThatShouldBeDeleted.Contains(s)))), Times.Once);
     }
 
     [Test]
-    public void SetLoginTokenForSessionAsync_ShouldFindTheSessionAndSetTheToken()
+    public void SetLoginTokenForSessionAsync_ShouldFindSessionMatchingClientIpAndSetTheToken()
     {
         //Arrange
         var loginToken = Guid.NewGuid().ToString();
@@ -162,12 +202,12 @@ public class LoginSessionServiceTests
             .ReturnsAsync(existingSession);
 
         //Act
-        _service.SetLoginTokenForSessionAsync(existingSession.PublicIdentifier, loginToken).Wait();
+        _service.SetLoginTokenForSessionAsync(existingSession.PublicIdentifier, existingSession.IpAddress, loginToken).Wait();
 
         //Assert
         Assert.That(existingSession.LoginToken, Is.EqualTo(loginToken));
 
-        _loginSessionRepositoryMock.Verify(repo => repo.GetSingleAsync(existingSession.PublicIdentifier, null, null), Times.Once);
+        _loginSessionRepositoryMock.Verify(repo => repo.GetSingleAsync(existingSession.PublicIdentifier, existingSession.IpAddress, null), Times.Once);
         _loginSessionRepositoryMock.Verify(repo => repo.UpdateAsync(existingSession), Times.Once);
     }
 

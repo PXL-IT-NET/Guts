@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -20,18 +20,26 @@ public static class StringExtensions
         return fileNameBuilder.ToString();
     }
 
+    private static readonly char[] UnsafePathCharacters = [':', '*', '?', '"', '<', '>', '|'];
+    private static readonly char[] PathSeparators = ['/', '\\'];
+
     public static bool IsValidFilePath(this string input)
     {
-        if (string.IsNullOrEmpty(input)) return false;
-        char[] inputChars = input.ToCharArray();
+        if (string.IsNullOrWhiteSpace(input)) return false;
 
-
-        if (inputChars.Intersect(Path.GetInvalidPathChars()).Any())
+        if (Path.IsPathRooted(input) || input.StartsWith('/') || input.StartsWith('\\') || input.EndsWith('/') || input.EndsWith('\\'))
         {
             return false;
         }
 
-        return true;
+        char[] invalidPathChars = Path.GetInvalidPathChars();
+        if (input.Any(c => char.IsControl(c) || Array.IndexOf(invalidPathChars, c) >= 0 || Array.IndexOf(UnsafePathCharacters, c) >= 0))
+        {
+            return false;
+        }
+
+        string[] segments = input.Split(PathSeparators);
+        return segments.All(segment => !string.IsNullOrWhiteSpace(segment) && segment != "." && segment != "..");
     }
 
     public static string TryConvertFromBase64(this string value)

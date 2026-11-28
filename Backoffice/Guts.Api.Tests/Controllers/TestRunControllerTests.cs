@@ -376,6 +376,85 @@ public class TestRunControllerTests
         Assert.That(okResult.Value, Is.EqualTo(convertedTestRunModel));
     }
 
+    [Test]
+    public async Task GetTestRun_WhenStudentRequestsOtherStudentsTestRun_ShouldReturnForbid()
+    {
+        // Arrange
+        _controller = CreateControllerWithUserInContext(Role.Constants.Student);
+        var otherUserTestRun = new TestRun
+        {
+            Id = _random.NextPositive(),
+            UserId = _userId + 1
+        };
+        _testRunServiceMock.Setup(service => service.GetTestRunAsync(otherUserTestRun.Id)).ReturnsAsync(otherUserTestRun);
+
+        // Act
+        var result = await _controller.GetTestRun(otherUserTestRun.Id);
+
+        // Assert
+        Assert.That(result, Is.InstanceOf<ForbidResult>());
+        _testResultConverterMock.Verify(converter => converter.ToTestRunModel(It.IsAny<TestRun>()), Times.Never);
+    }
+
+    [Test]
+    public async Task GetTestRun_WhenStudentRequestsOwnTestRun_ShouldReturnOk()
+    {
+        // Arrange
+        _controller = CreateControllerWithUserInContext(Role.Constants.Student);
+        var ownTestRun = new TestRun
+        {
+            Id = _random.NextPositive(),
+            UserId = _userId
+        };
+        var convertedModel = new SavedTestRunModel { Id = ownTestRun.Id };
+        _testRunServiceMock.Setup(service => service.GetTestRunAsync(ownTestRun.Id)).ReturnsAsync(ownTestRun);
+        _testResultConverterMock.Setup(converter => converter.ToTestRunModel(ownTestRun)).Returns(convertedModel);
+
+        // Act
+        var result = await _controller.GetTestRun(ownTestRun.Id) as OkObjectResult;
+
+        // Assert
+        Assert.That(result, Is.Not.Null);
+        Assert.That(result.Value, Is.SameAs(convertedModel));
+    }
+
+    [Test]
+    public async Task GetTestRun_WhenAdminRequestsOtherUserTestRun_ShouldReturnOk()
+    {
+        // Arrange
+        _controller = CreateControllerWithUserInContext(Role.Constants.Admin);
+        var otherUserTestRun = new TestRun
+        {
+            Id = _random.NextPositive(),
+            UserId = _userId + 1
+        };
+        var convertedModel = new SavedTestRunModel { Id = otherUserTestRun.Id };
+        _testRunServiceMock.Setup(service => service.GetTestRunAsync(otherUserTestRun.Id)).ReturnsAsync(otherUserTestRun);
+        _testResultConverterMock.Setup(converter => converter.ToTestRunModel(otherUserTestRun)).Returns(convertedModel);
+
+        // Act
+        var result = await _controller.GetTestRun(otherUserTestRun.Id) as OkObjectResult;
+
+        // Assert
+        Assert.That(result, Is.Not.Null);
+        Assert.That(result.Value, Is.SameAs(convertedModel));
+    }
+
+    [Test]
+    public async Task GetTestRun_WhenTestRunDoesNotExist_ShouldReturnNotFound()
+    {
+        // Arrange
+        int missingId = _random.NextPositive();
+        _testRunServiceMock.Setup(service => service.GetTestRunAsync(missingId)).ReturnsAsync(() => null);
+
+        // Act
+        var result = await _controller.GetTestRun(missingId);
+
+        // Assert
+        Assert.That(result, Is.InstanceOf<NotFoundResult>());
+        _testResultConverterMock.Verify(converter => converter.ToTestRunModel(It.IsAny<TestRun>()), Times.Never);
+    }
+
     private void TestPostAssignmentTestRun(Func<Task<IActionResult>> actFunction,
         CreateAssignmentTestRunModel postedModel, Assignment existingAssignment)
     {

@@ -13,6 +13,7 @@ using Guts.Domain.UserAggregate;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Logging;
 
 namespace Guts.Api.Controllers;
@@ -39,6 +40,7 @@ public class AuthController(
     /// </summary>
     [HttpPost("register")]
     [AllowAnonymous]
+    [EnableRateLimiting(ApiConstants.AuthRateLimitPolicy)]
     [ProducesResponseType((int)HttpStatusCode.BadRequest)]
     [ProducesResponseType((int)HttpStatusCode.OK)]
     public async Task<IActionResult> Register([FromBody] RegisterModel model)
@@ -88,6 +90,7 @@ public class AuthController(
     /// </summary>
     [HttpPost("confirmemail")]
     [AllowAnonymous]
+    [EnableRateLimiting(ApiConstants.AuthRateLimitPolicy)]
     [ProducesResponseType((int)HttpStatusCode.BadRequest)]
     [ProducesResponseType((int)HttpStatusCode.OK)]
     public async Task<IActionResult> ConfirmEmail([FromBody] ConfirmEmailModel model)
@@ -117,6 +120,7 @@ public class AuthController(
     /// </summary>
     [HttpPost("verifylector")]
     [AllowAnonymous]
+    [EnableRateLimiting(ApiConstants.AuthRateLimitPolicy)]
     [ProducesResponseType((int)HttpStatusCode.BadRequest)]
     [ProducesResponseType((int)HttpStatusCode.OK)]
     public async Task<IActionResult> VerifyLector([FromBody] VerifyLectorModel model)
@@ -151,6 +155,7 @@ public class AuthController(
     /// </summary>
     [HttpPost("resend-lector-verification")]
     [AllowAnonymous]
+    [EnableRateLimiting(ApiConstants.AuthRateLimitPolicy)]
     [ProducesResponseType((int)HttpStatusCode.BadRequest)]
     [ProducesResponseType((int)HttpStatusCode.OK)]
     public async Task<IActionResult> ResendLectorVerification([FromBody] ResendLectorVerificationModel model)
@@ -189,6 +194,7 @@ public class AuthController(
     /// </summary>
     [HttpPost("forgotpassword")]
     [AllowAnonymous]
+    [EnableRateLimiting(ApiConstants.AuthRateLimitPolicy)]
     [ProducesResponseType((int)HttpStatusCode.BadRequest)]
     [ProducesResponseType((int)HttpStatusCode.OK)]
     public async Task<IActionResult> SendForgotPasswordMail([FromBody] ForgotPasswordModel model)
@@ -228,6 +234,7 @@ public class AuthController(
     /// </summary>
     [HttpPost("resetpassword")]
     [AllowAnonymous]
+    [EnableRateLimiting(ApiConstants.AuthRateLimitPolicy)]
     [ProducesResponseType((int)HttpStatusCode.BadRequest)]
     [ProducesResponseType((int)HttpStatusCode.OK)]
     public async Task<IActionResult> ResetPassword([FromBody] ResetPasswordModel model)
@@ -286,6 +293,7 @@ public class AuthController(
     /// </summary>
     [HttpPost("token")]
     [AllowAnonymous]
+    [EnableRateLimiting(ApiConstants.AuthRateLimitPolicy)]
     [ProducesResponseType(typeof(TokenAccessPass), (int)HttpStatusCode.OK)]
     [ProducesResponseType(typeof(LectorVerificationRequiredModel), (int)HttpStatusCode.Forbidden)]
     [ProducesResponseType((int)HttpStatusCode.BadRequest)]
@@ -301,11 +309,23 @@ public class AuthController(
             return Unauthorized();
         }
 
+        if (await userManager.IsLockedOutAsync(user))
+        {
+            logger.LogWarning("Locked out user '{UserName}' attempted to log in", user.UserName);
+            return Unauthorized();
+        }
+
         var isPasswordValid = await userManager.CheckPasswordAsync(user, model.Password);
         if (!isPasswordValid)
         {
+            await userManager.AccessFailedAsync(user);
             logger.LogWarning("Invalid password for user '{UserName}'", user.UserName);
             return Unauthorized();
+        }
+
+        if (await userManager.GetAccessFailedCountAsync(user) > 0)
+        {
+            await userManager.ResetAccessFailedCountAsync(user);
         }
 
         if (!user.EmailConfirmed)
@@ -344,7 +364,11 @@ public class AuthController(
 
         if (!string.IsNullOrEmpty(model.LoginSessionPublicIdentifier))
         {
-            await loginSessionService.SetLoginTokenForSessionAsync(model.LoginSessionPublicIdentifier, tokenAccessPass.Token);
+            var clientIp = HttpContext?.Connection?.RemoteIpAddress?.ToString();
+            await loginSessionService.SetLoginTokenForSessionAsync(
+                model.LoginSessionPublicIdentifier,
+                clientIp,
+                tokenAccessPass.Token);
         }
 
         return Ok(tokenAccessPass);
@@ -352,21 +376,24 @@ public class AuthController(
 
     [HttpPost("loginsession")]
     [AllowAnonymous]
+    [EnableRateLimiting(ApiConstants.AuthRateLimitPolicy)]
     [ProducesResponseType(typeof(LoginSession), (int)HttpStatusCode.OK)]
     public async Task<IActionResult> CreateLoginSession()
     {
         await loginSessionService.CleanUpOldSessionsAsync();
-        var session = await loginSessionService.CreateSessionAsync(HttpContext.Connection.RemoteIpAddress.ToString());
+        var clientIp = HttpContext?.Connection?.RemoteIpAddress?.ToString();
+        var session = await loginSessionService.CreateSessionAsync(clientIp);
         return Ok(session);
     }
 
     [HttpPost("loginsession/{publicIdentifier}")]
     [AllowAnonymous]
+    [EnableRateLimiting(ApiConstants.LoginSessionPollRateLimitPolicy)]
     [ProducesResponseType(typeof(LoginSession), (int)HttpStatusCode.OK)]
     [ProducesResponseType((int)HttpStatusCode.BadRequest)]
     public async Task<IActionResult> RetrieveLoginSession(string publicIdentifier, [FromBody] string secretToken)
     {
-        var clientIp = HttpContext.Connection.RemoteIpAddress.ToString();
+        var clientIp = HttpContext?.Connection?.RemoteIpAddress?.ToString();
         try
         {
             var session = await loginSessionService.GetSessionAsync(publicIdentifier, clientIp, secretToken);
@@ -380,10 +407,11 @@ public class AuthController(
 
     [HttpPatch("loginsession/{publicIdentifier}/cancel")]
     [AllowAnonymous]
+    [EnableRateLimiting(ApiConstants.AuthRateLimitPolicy)]
     [ProducesResponseType((int)HttpStatusCode.OK)]
     public async Task<IActionResult> CancelLoginSession(string publicIdentifier)
     {
-        var clientIp = HttpContext.Connection.RemoteIpAddress.ToString();
+        var clientIp = HttpContext?.Connection?.RemoteIpAddress?.ToString();
 
         try
         {

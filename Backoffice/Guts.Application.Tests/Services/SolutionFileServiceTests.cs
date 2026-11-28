@@ -66,7 +66,7 @@ public class SolutionFileServiceTests
         {
             foreach (SolutionFile solutionFile in solution.SolutionFiles)
             {
-                string expectedEntryName = $@"{solution.WriterName}\{solutionFile.FilePath}";
+                string expectedEntryName = $"{solution.WriterName}/{((string)solutionFile.FilePath).Replace('\\', '/')}";
                 ZipArchiveEntry entry = zipArchive.GetEntry(expectedEntryName);
                 Assert.That(entry, Is.Not.Null, $"Expected zip entry '{expectedEntryName}' was not found.");
 
@@ -93,5 +93,54 @@ public class SolutionFileServiceTests
         using var memoryStream = new MemoryStream(zipBytes);
         using var zipArchive = new ZipArchive(memoryStream, ZipArchiveMode.Read);
         Assert.That(zipArchive.Entries, Is.Empty);
+    }
+
+    [Test]
+    public async Task CreateZipFromFiles_WithHostileWriterName_ShouldPreventZipSlipEntries()
+    {
+        // Arrange
+        var solutionFile = SolutionFile.CreateNew(1, 1, new FilePath(@"SubFolder\Program.cs"), "class Program {}");
+        var secondFile = SolutionFile.CreateNew(1, 2, new FilePath("Main.cs"), "class Main {}");
+        var thirdFile = SolutionFile.CreateNew(1, 3, new FilePath("App.cs"), "class App {}");
+        List<SolutionDto> solutions =
+        [
+            new()
+            {
+                WriterId = 42,
+                WriterName = @"../../Admin\..\Evil:Name",
+                SolutionFiles = (List<SolutionFile>)[solutionFile]
+            },
+            new()
+            {
+                WriterId = 99,
+                WriterName = "..",
+                SolutionFiles = (List<SolutionFile>)[secondFile]
+            },
+            new()
+            {
+                WriterId = 100,
+                WriterName = "   ",
+                SolutionFiles = (List<SolutionFile>)[thirdFile]
+            }
+        ];
+
+        // Act
+        byte[] zipBytes = await _service.CreateZipFromFiles(solutions);
+
+        // Assert
+        using var memoryStream = new MemoryStream(zipBytes);
+        using var zipArchive = new ZipArchive(memoryStream, ZipArchiveMode.Read);
+
+        Assert.That(zipArchive.Entries, Has.Count.EqualTo(3));
+        foreach (ZipArchiveEntry entry in zipArchive.Entries)
+        {
+            Assert.That(entry.FullName, Does.Not.StartWith("/"));
+            Assert.That(entry.FullName, Does.Not.StartWith("\\"));
+            Assert.That(entry.FullName, Does.Not.Contain(".."));
+            Assert.That(entry.FullName, Does.Not.Contain(":"));
+            Assert.That(entry.FullName, Does.Not.Contain("\\"));
+        }
+        Assert.That(zipArchive.Entries.Any(e => e.FullName == "Writer_99/Main.cs"), Is.True);
+        Assert.That(zipArchive.Entries.Any(e => e.FullName == "Writer_100/App.cs"), Is.True);
     }
 }

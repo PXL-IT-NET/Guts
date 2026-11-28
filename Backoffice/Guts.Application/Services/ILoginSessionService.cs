@@ -9,5 +9,5 @@ public interface ILoginSessionService
     Task<LoginSession> CreateSessionAsync(string clientIpAddress);
     Task CleanUpOldSessionsAsync();
     Task CancelSessionAsync(string publicIdentifier, string clientIpAddress);
-    Task SetLoginTokenForSessionAsync(string publicIdentifier, string loginToken);
+    Task SetLoginTokenForSessionAsync(string publicIdentifier, string clientIpAddress, string loginToken);
 }

@@ -39,6 +39,11 @@ public class TestRun : AggregateRoot
         return testResult;
     }
 
+    public bool CanBeViewedBy(int userId, bool isLectorOrAdmin)
+    {
+        return isLectorOrAdmin || (userId > 0 && UserId == userId);
+    }
+
     protected override IEnumerable<object> GetIdComponents()
     {
         yield return Id;

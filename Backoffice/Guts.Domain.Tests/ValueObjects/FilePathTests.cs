@@ -46,6 +46,18 @@ public class FilePathTests
         Assert.That(() => new FilePath(pathWithoutExtension), Throws.InstanceOf<ContractException>());
     }
 
+    [TestCase("../evil.cs")]
+    [TestCase("Folder/../../startup.bat")]
+    [TestCase(@"Folder\..\startup.bat")]
+    [TestCase("/etc/passwd.txt")]
+    [TestCase(@"C:\Windows\win.ini")]
+    [TestCase(@"\\server\share\file.cs")]
+    [TestCase("Folder/file:alt.cs")]
+    public void Constructor_TraversalOrRootedPath_ShouldThrowContractException(string maliciousPath)
+    {
+        Assert.That(() => new FilePath(maliciousPath), Throws.InstanceOf<ContractException>());
+    }
+
     [Test]
     public void ImplicitConversion_StringToAndFromFilePath_ShouldPreserveFullPath()
     {
