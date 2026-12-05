@@ -6,11 +6,14 @@ using Guts.Domain.LoginSessionAggregate;
 
 namespace Guts.Application.Services;
 
-internal class LoginSessionService(ILoginSesssionRepository loginSesssionRepository) : ILoginSessionService
+internal class LoginSessionService(
+    ILoginSesssionRepository loginSesssionRepository,
+    bool enforceClientIpMatch = false) : ILoginSessionService
 {
     public async Task<LoginSession> GetSessionAsync(string publicIdentifier, string clientIpAddress, string sessionToken = null)
     {
-        var session = await loginSesssionRepository.GetSingleAsync(publicIdentifier, clientIpAddress, sessionToken);
+        string ipFilter = enforceClientIpMatch ? clientIpAddress : null;
+        var session = await loginSesssionRepository.GetSingleAsync(publicIdentifier, ipFilter, sessionToken);
         if (session.IsExpired(DateTime.UtcNow))
         {
             await loginSesssionRepository.DeleteAsync(session);
@@ -41,15 +44,17 @@ internal class LoginSessionService(ILoginSesssionRepository loginSesssionReposit
 
     public async Task CancelSessionAsync(string publicIdentifier, string clientIpAddress)
     {
-        var session = await loginSesssionRepository.GetSingleAsync(publicIdentifier, clientIpAddress);
+        string ipFilter = enforceClientIpMatch ? clientIpAddress : null;
+        var session = await loginSesssionRepository.GetSingleAsync(publicIdentifier, ipFilter);
         session.Cancel();
         await loginSesssionRepository.UpdateAsync(session);
     }
 
     public async Task SetLoginTokenForSessionAsync(string publicIdentifier, string clientIpAddress, string loginToken)
     {
-        var session = await loginSesssionRepository.GetSingleAsync(publicIdentifier, clientIpAddress);
-        session.AttachLoginToken(loginToken, clientIpAddress);
+        string ipFilter = enforceClientIpMatch ? clientIpAddress : null;
+        var session = await loginSesssionRepository.GetSingleAsync(publicIdentifier, ipFilter);
+        session.AttachLoginToken(loginToken, clientIpAddress, enforceClientIpMatch);
         await loginSesssionRepository.UpdateAsync(session);
     }
 }

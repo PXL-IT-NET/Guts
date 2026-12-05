@@ -6,6 +6,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Guts.Application.Repositories;
+using Guts.Common;
 using Guts.Domain.LoginSessionAggregate;
 
 namespace Guts.Application.Tests.Services;
@@ -76,7 +77,7 @@ public class LoginSessionServiceTests
         Assert.That(retrievedLoginSession, Is.Not.Null);
         Assert.That(retrievedLoginSession, Is.EqualTo(existingSession));
 
-        _loginSessionRepositoryMock.Verify(repo => repo.GetSingleAsync(publicIdentifier, ipAddress, sessionToken), Times.Once);
+        _loginSessionRepositoryMock.Verify(repo => repo.GetSingleAsync(publicIdentifier, null, sessionToken), Times.Once);
         _loginSessionRepositoryMock.Verify(repo => repo.DeleteAsync(It.IsAny<LoginSession>()), Times.Never);
     }
 
@@ -87,7 +88,7 @@ public class LoginSessionServiceTests
         var ipAddress = "111.210.100.1";
         var existingSession = new LoginSessionBuilder().WithLoginToken("secret-jwt-token").Build();
         _loginSessionRepositoryMock
-            .Setup(repo => repo.GetSingleAsync(existingSession.PublicIdentifier, ipAddress, existingSession.SessionToken))
+            .Setup(repo => repo.GetSingleAsync(existingSession.PublicIdentifier, null, existingSession.SessionToken))
             .ReturnsAsync(existingSession);
 
         // Act
@@ -108,7 +109,7 @@ public class LoginSessionServiceTests
             .WithLoginToken("expired-jwt")
             .Build();
         _loginSessionRepositoryMock
-            .Setup(repo => repo.GetSingleAsync(expiredSession.PublicIdentifier, ipAddress, expiredSession.SessionToken))
+            .Setup(repo => repo.GetSingleAsync(expiredSession.PublicIdentifier, null, expiredSession.SessionToken))
             .ReturnsAsync(expiredSession);
 
         // Act & Assert
@@ -137,7 +138,7 @@ public class LoginSessionServiceTests
         //Assert
         Assert.That(existingSession.IsCancelled, Is.True);
 
-        _loginSessionRepositoryMock.Verify(repo => repo.GetSingleAsync(publicIdentifier, ipAddress, null), Times.Once);
+        _loginSessionRepositoryMock.Verify(repo => repo.GetSingleAsync(publicIdentifier, null, null), Times.Once);
         _loginSessionRepositoryMock.Verify(repo => repo.UpdateAsync(existingSession), Times.Once);
     }
 
@@ -156,7 +157,7 @@ public class LoginSessionServiceTests
         Assert.That(() => _service.CancelSessionAsync(publicIdentifier, ipAddress), Throws.InstanceOf<DataNotFoundException>());
 
         //Assert
-        _loginSessionRepositoryMock.Verify(repo => repo.GetSingleAsync(publicIdentifier, ipAddress, null), Times.Once);
+        _loginSessionRepositoryMock.Verify(repo => repo.GetSingleAsync(publicIdentifier, null, null), Times.Once);
         _loginSessionRepositoryMock.Verify(repo => repo.UpdateAsync(It.IsAny<LoginSession>()), Times.Never);
     }
 
@@ -190,25 +191,63 @@ public class LoginSessionServiceTests
     }
 
     [Test]
-    public void SetLoginTokenForSessionAsync_ShouldFindSessionMatchingClientIpAndSetTheToken()
+    public void SetLoginTokenForSessionAsync_WhenIpMatchNotEnforced_ShouldAttachTokenEvenFromDifferentIp()
     {
         //Arrange
         var loginToken = Guid.NewGuid().ToString();
-
         var existingSession = new LoginSessionBuilder().Build();
+        var differentIp = "198.51.100.99";
 
         _loginSessionRepositoryMock
             .Setup(repo => repo.GetSingleAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
             .ReturnsAsync(existingSession);
 
         //Act
-        _service.SetLoginTokenForSessionAsync(existingSession.PublicIdentifier, existingSession.IpAddress, loginToken).Wait();
+        _service.SetLoginTokenForSessionAsync(existingSession.PublicIdentifier, differentIp, loginToken).Wait();
 
         //Assert
         Assert.That(existingSession.LoginToken, Is.EqualTo(loginToken));
 
-        _loginSessionRepositoryMock.Verify(repo => repo.GetSingleAsync(existingSession.PublicIdentifier, existingSession.IpAddress, null), Times.Once);
+        _loginSessionRepositoryMock.Verify(repo => repo.GetSingleAsync(existingSession.PublicIdentifier, null, null), Times.Once);
         _loginSessionRepositoryMock.Verify(repo => repo.UpdateAsync(existingSession), Times.Once);
+    }
+
+    [Test]
+    public void WhenIpMatchEnforced_ShouldPassClientIpToRepositoryAndRejectMismatchedIp()
+    {
+        // Arrange
+        var strictService = new LoginSessionService(_loginSessionRepositoryMock.Object, enforceClientIpMatch: true);
+        var existingSession = new LoginSessionBuilder().Build();
+        var loginToken = Guid.NewGuid().ToString();
+
+        _loginSessionRepositoryMock
+            .Setup(repo => repo.GetSingleAsync(existingSession.PublicIdentifier, existingSession.IpAddress, existingSession.SessionToken))
+            .ReturnsAsync(existingSession);
+        _loginSessionRepositoryMock
+            .Setup(repo => repo.GetSingleAsync(existingSession.PublicIdentifier, existingSession.IpAddress, null))
+            .ReturnsAsync(existingSession);
+
+        // Act
+        var retrieved = strictService.GetSessionAsync(existingSession.PublicIdentifier, existingSession.IpAddress, existingSession.SessionToken).Result;
+        strictService.SetLoginTokenForSessionAsync(existingSession.PublicIdentifier, existingSession.IpAddress, loginToken).Wait();
+        strictService.CancelSessionAsync(existingSession.PublicIdentifier, existingSession.IpAddress).Wait();
+
+        // Assert
+        Assert.That(retrieved, Is.SameAs(existingSession));
+        Assert.That(existingSession.LoginToken, Is.EqualTo(loginToken));
+        Assert.That(existingSession.IsCancelled, Is.True);
+
+        _loginSessionRepositoryMock.Verify(repo => repo.GetSingleAsync(existingSession.PublicIdentifier, existingSession.IpAddress, existingSession.SessionToken), Times.Once);
+        _loginSessionRepositoryMock.Verify(repo => repo.GetSingleAsync(existingSession.PublicIdentifier, existingSession.IpAddress, null), Times.Exactly(2));
+
+        // Mismatched IP on domain entity must throw ContractException when strict mode is enabled
+        var freshSession = new LoginSessionBuilder().Build();
+        _loginSessionRepositoryMock
+            .Setup(repo => repo.GetSingleAsync(freshSession.PublicIdentifier, "203.0.113.5", null))
+            .ReturnsAsync(freshSession);
+        Assert.That(
+            async () => await strictService.SetLoginTokenForSessionAsync(freshSession.PublicIdentifier, "203.0.113.5", "tok"),
+            Throws.InstanceOf<ContractException>());
     }
 
 }

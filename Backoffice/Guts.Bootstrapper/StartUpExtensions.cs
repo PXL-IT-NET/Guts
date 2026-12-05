@@ -3,6 +3,7 @@ using System.Linq;
 using System.Reflection;
 using Guts.Application.Captcha;
 using Guts.Application.Communication;
+using Guts.Application.Repositories;
 using Guts.Application.Security;
 using Guts.Application.Services;
 using Guts.Infrastructure.Repositories;
@@ -91,6 +92,14 @@ public static class StartUpExtensions
 
         //register services
         services.RegisterTypesWhoseNameEndsWith("Service", applicationAssembly, ServiceLifetime.Scoped);
+
+        services.AddScoped<ILoginSessionService>(provider =>
+        {
+            bool enforceClientIpMatch = configuration.GetValue("LoginSession:EnforceClientIpMatch", false);
+            return new LoginSessionService(
+                provider.GetRequiredService<ILoginSesssionRepository>(),
+                enforceClientIpMatch);
+        });
 
         services.AddScoped<IHttpClient, HttpClientAdapter>();
         services.AddScoped<ICaptchaValidator>(provider =>

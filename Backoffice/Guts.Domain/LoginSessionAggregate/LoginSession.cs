@@ -52,13 +52,16 @@ public class LoginSession : AggregateRoot
         IsCancelled = true;
     }
 
-    public void AttachLoginToken(string loginToken, string clientIpAddress, DateTime? now = null)
+    public void AttachLoginToken(string loginToken, string clientIpAddress = null, bool enforceIpMatch = false, DateTime? now = null)
     {
         Contracts.Require(!string.IsNullOrWhiteSpace(loginToken), "Login token cannot be empty.");
-        Contracts.Require(!string.IsNullOrWhiteSpace(clientIpAddress), "IP address cannot be empty.");
-        Contracts.Require(
-            string.Equals(IpAddress, clientIpAddress.Trim(), StringComparison.Ordinal),
-            "Login session can only be completed from the same IP address that initiated it.");
+        if (enforceIpMatch)
+        {
+            Contracts.Require(!string.IsNullOrWhiteSpace(clientIpAddress), "IP address cannot be empty.");
+            Contracts.Require(
+                string.Equals(IpAddress, clientIpAddress.Trim(), StringComparison.Ordinal),
+                "Login session can only be completed from the same IP address that initiated it.");
+        }
         Contracts.Require(!IsCancelled, "Cannot attach a login token to a cancelled session.");
         Contracts.Require(string.IsNullOrEmpty(LoginToken), "A login token has already been attached to this session.");
         Contracts.Require(!IsExpired(now ?? DateTime.UtcNow), "Cannot attach a login token to an expired session.");

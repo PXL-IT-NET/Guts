@@ -381,7 +381,7 @@ public class AuthController(
     public async Task<IActionResult> CreateLoginSession()
     {
         await loginSessionService.CleanUpOldSessionsAsync();
-        var clientIp = HttpContext?.Connection?.RemoteIpAddress?.ToString();
+        var clientIp = HttpContext?.Connection?.RemoteIpAddress?.ToString() ?? "unknown";
         var session = await loginSessionService.CreateSessionAsync(clientIp);
         return Ok(session);
     }

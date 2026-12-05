@@ -13,6 +13,7 @@ using Microsoft.IdentityModel.Tokens;
 using NSwag;
 using System;
 using System.Diagnostics.CodeAnalysis;
+using System.Net;
 using System.Text;
 using System.Threading.Tasks;
 using Guts.Api.Filters;
@@ -154,7 +155,8 @@ public class Startup(IConfiguration configuration, IWebHostEnvironment environme
 
         services.AddMemoryCache();
 
-        int authPermitLimit = Configuration.GetValue("RateLimiting:AuthPermitLimit", 30);
+        bool rateLimitingEnabled = Configuration.GetValue("RateLimiting:Enabled", false);
+        int authPermitLimit = Configuration.GetValue("RateLimiting:AuthPermitLimit", 300);
         int loginSessionPollPermitLimit = Configuration.GetValue("RateLimiting:LoginSessionPollPermitLimit", 200);
 
         services.AddRateLimiter(options =>
@@ -163,6 +165,11 @@ public class Startup(IConfiguration configuration, IWebHostEnvironment environme
 
             options.AddPolicy(ApiConstants.AuthRateLimitPolicy, httpContext =>
             {
+                if (!rateLimitingEnabled)
+                {
+                    return RateLimitPartition.GetNoLimiter("disabled");
+                }
+
                 string partitionKey = httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
                 return RateLimitPartition.GetSlidingWindowLimiter(partitionKey, _ => new SlidingWindowRateLimiterOptions
                 {
@@ -176,6 +183,11 @@ public class Startup(IConfiguration configuration, IWebHostEnvironment environme
 
             options.AddPolicy(ApiConstants.LoginSessionPollRateLimitPolicy, httpContext =>
             {
+                if (!rateLimitingEnabled)
+                {
+                    return RateLimitPartition.GetNoLimiter("disabled");
+                }
+
                 string clientIp = httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
                 string sessionId = httpContext.Request.RouteValues.TryGetValue("publicIdentifier", out object value)
                     ? value?.ToString() ?? string.Empty
@@ -220,10 +232,32 @@ public class Startup(IConfiguration configuration, IWebHostEnvironment environme
             app.UseHsts();
         }
 
-        app.UseForwardedHeaders(new ForwardedHeadersOptions
+        var forwardedHeadersOptions = new ForwardedHeadersOptions
         {
-            ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto
-        });
+            ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto,
+            ForwardLimit = Configuration.GetValue("ForwardedHeaders:ForwardLimit", 1)
+        };
+        bool trustAllProxies = Configuration.GetValue("ForwardedHeaders:TrustAllProxies", false);
+        if (trustAllProxies)
+        {
+            forwardedHeadersOptions.KnownIPNetworks.Clear();
+            forwardedHeadersOptions.KnownProxies.Clear();
+        }
+        else
+        {
+            string[] knownProxies = Configuration.GetSection("ForwardedHeaders:KnownProxies").Get<string[]>();
+            if (knownProxies != null)
+            {
+                foreach (string proxy in knownProxies)
+                {
+                    if (!string.IsNullOrWhiteSpace(proxy) && IPAddress.TryParse(proxy.Trim(), out IPAddress ip))
+                    {
+                        forwardedHeadersOptions.KnownProxies.Add(ip);
+                    }
+                }
+            }
+        }
+        app.UseForwardedHeaders(forwardedHeadersOptions);
 
         app.UseStaticFiles();
 

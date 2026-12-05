@@ -64,11 +64,22 @@ public class LoginSessionTests
     [TestCase("   ")]
     [TestCase(null)]
     [TestCase("10.0.0.2")]
-    public void AttachLoginToken_DifferentOrEmptyIpAddress_ThrowsContractException(string otherIp)
+    public void AttachLoginToken_DifferentOrEmptyIpAddress_WhenIpMatchEnforced_ThrowsContractException(string otherIp)
     {
         var session = LoginSession.Create("127.0.0.1");
 
-        Assert.Throws<ContractException>(() => session.AttachLoginToken("valid-token", otherIp));
+        Assert.Throws<ContractException>(() => session.AttachLoginToken("valid-token", otherIp, enforceIpMatch: true));
+    }
+
+    [TestCase(null)]
+    [TestCase("10.0.0.2")]
+    public void AttachLoginToken_DifferentOrNullIpAddress_WhenIpMatchNotEnforced_SetsTrimmedToken(string clientIp)
+    {
+        var session = LoginSession.Create("127.0.0.1");
+
+        session.AttachLoginToken("  valid-token  ", clientIp);
+
+        Assert.That(session.LoginToken, Is.EqualTo("valid-token"));
     }
 
     [Test]
@@ -96,7 +107,7 @@ public class LoginSessionTests
         var session = LoginSession.Create("127.0.0.1", createdAt);
         var expiredTime = createdAt.AddMinutes(11);
 
-        Assert.Throws<ContractException>(() => session.AttachLoginToken("valid-token", "127.0.0.1", expiredTime));
+        Assert.Throws<ContractException>(() => session.AttachLoginToken("valid-token", "127.0.0.1", enforceIpMatch: false, now: expiredTime));
     }
 
     [Test]
@@ -106,7 +117,7 @@ public class LoginSessionTests
         var session = LoginSession.Create("127.0.0.1", createdAt);
         var fiveMinutesLater = createdAt.AddMinutes(5);
 
-        session.AttachLoginToken("  my-auth-token  ", "127.0.0.1", fiveMinutesLater);
+        session.AttachLoginToken("  my-auth-token  ", "127.0.0.1", enforceIpMatch: true, now: fiveMinutesLater);
 
         Assert.That(session.LoginToken, Is.EqualTo("my-auth-token"));
     }
