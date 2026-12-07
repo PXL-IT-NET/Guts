@@ -310,3 +310,24 @@
 ### Phase 4: Final Verification
 
 - [x] **[T8.10]** Run full backend test suite (`dotnet test Backoffice/Guts.slnx`) and mark tasks complete.
+
+---
+
+## Increment 9: Difficulty-Tiered Badge XP Rewards (`20–100 XP`) & Backfill Migration (US-3 / US-4 / US-6 / AC-2 / AC-3 / AC-5 / AC-8 / DR-2)
+
+### Phase 1: Domain Layer (`Guts.Domain.Tests` ➔ `Guts.Domain`)
+
+- [x] **[T9.1]** `[AC-3, DR-2]` Update `BadgeTests.cs`, `StudentCourseProfileTests.cs`, `RecentGainsSummaryTests.cs`, and `WeeklySprintCompetitionTests.cs` for `Badge.XpReward`, `GamificationEventType.BadgeEarned`, `AwardBadge` XP/event/`LastXpEarnedAt` monotonicity, and `"Earned badge: {BadgeName}"` recent gains formatting.
+- [x] **[T9.2]** `[AC-3, DR-2]` Implement `GamificationEventType.BadgeEarned = 9`, `Badge.XpReward` (20/40/60/80/100 XP across all 22 badges), `StudentCourseProfile.AwardBadge` XP & event recording, and `RecentGainsSummary` formatting.
+- [x] **[T9.3]** Run `dotnet test Backoffice/Guts.Domain.Tests/Guts.Domain.Tests.csproj` and verify all tests pass.
+
+### Phase 2: Application & Infrastructure Layer (`Guts.Application`, `Guts.Infrastructure`)
+
+- [x] **[T9.4]** `[AC-3, AC-8]` Update `StudentBadgeDto` (`XpReward`), `GamificationService.MapToProfileDto`, and reorder `GamificationService.AwardWeeklySprintBadgesAsync` to evaluate Weekly Rank Defense before awarding Weekly Sprint badges.
+- [x] **[T9.5]** Create EF Core SQL Server/SQLite data backfill migration `BackfillBadgeXpRewards` in `Backoffice/Guts.Infrastructure/Migrations/` (with reversible `Down`) and migration tests in `Backoffice/Guts.Infrastructure.Tests/Migrations/BackfillBadgeXpRewardsMigrationTests.cs`.
+- [x] **[T9.6]** Update and add unit tests in `Backoffice/Guts.Application.Tests/Services/GamificationServiceTests.cs` and run `dotnet test Backoffice/Guts.slnx`.
+
+### Phase 3: Frontend SPA & E2E (`Guts.Web/ClientApp`)
+
+- [x] **[T9.7]** `[AC-3]` Add `xpReward` to `IBadgeModel` in `gamification.model.ts` and render `+{{ badge.xpReward }} XP` pill on every badge card in `course-gamification-badges.component.html`.
+- [x] **[T9.8]** Update `course-gamification-badges.component.spec.ts`, Playwright mocks/page-object/specs (`gamification.mocks.ts`, `gamification.po.ts`, `gamification.spec.ts`), and verify `npm run lint`, `npm test -- --watch=false`, `npm run build`, and `npm run test:e2e -- e2e/tests/gamification.spec.ts`.

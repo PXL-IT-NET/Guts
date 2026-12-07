@@ -143,7 +143,7 @@ public class CourseClassGroupTests
             p.Enroll(true, $"User{i}", "CodeCat", 1, false);
             for (int t = 1; t <= 10; t++)
             {
-                p.AwardPassedTestXp(t, now.AddMinutes(i), false);
+                p.AwardPassedTestXp(t, now.AddMinutes(i), isStreakEnabled: false, isBadgesEnabled: false);
             }
             profiles.Add(p);
         }
@@ -161,8 +161,8 @@ public class CourseClassGroupTests
         Assert.That(afterZeroXpJoin.CurrentUserContribution, Is.EqualTo(5));
 
         // Student #6 passes 2 tests (20 XP) at rank 6 (60% bracket) -> contributes 5 + 12 = 17, total 542
-        zeroXpStudent.AwardPassedTestXp(1, now.AddHours(1), false);
-        zeroXpStudent.AwardPassedTestXp(2, now.AddHours(1), false);
+        zeroXpStudent.AwardPassedTestXp(1, now.AddHours(1), isStreakEnabled: false, isBadgesEnabled: false);
+        zeroXpStudent.AwardPassedTestXp(2, now.AddHours(1), isStreakEnabled: false, isBadgesEnabled: false);
 
         var afterTests = CourseClassGroup.CalculateClassScore(profiles, currentUserId: 6);
         Assert.That(afterTests.ClassScore, Is.EqualTo(542));
@@ -189,7 +189,7 @@ public class CourseClassGroupTests
             p.Enroll(true, $"User{userId}", "CodeCat", 1, false);
             for (int t = 1; t <= testCounts[i]; t++)
             {
-                p.AwardPassedTestXp(t, now.AddMinutes(userId), false);
+                p.AwardPassedTestXp(t, now.AddMinutes(userId), isStreakEnabled: false, isBadgesEnabled: false);
             }
             profiles.Add(p);
         }

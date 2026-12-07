@@ -298,12 +298,26 @@ public class StudentCourseProfile : AggregateRoot
 
     public bool AwardBadge(Badge badge, DateTime timestamp)
     {
+        Contracts.Require(badge != null, "Badge cannot be null.");
+
         if (_badges.Any(b => b.Badge == badge))
         {
             return false;
         }
 
         _badges.Add(new StudentBadge(Id, badge, timestamp));
+
+        if (badge.XpReward > 0 &&
+            !_events.Any(e => e.EventType == GamificationEventType.BadgeEarned && e.TargetId == badge.Value))
+        {
+            TotalXp += badge.XpReward;
+            if (!LastXpEarnedAt.HasValue || timestamp > LastXpEarnedAt.Value)
+            {
+                LastXpEarnedAt = timestamp;
+            }
+            _events.Add(new GamificationEvent(Id, GamificationEventType.BadgeEarned, badge.Value, badge.XpReward, timestamp));
+        }
+
         return true;
     }
 

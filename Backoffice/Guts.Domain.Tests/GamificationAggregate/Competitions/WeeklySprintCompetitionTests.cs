@@ -18,19 +18,19 @@ public class WeeklySprintCompetitionTests
         var midWeek = new DateTime(2026, 10, 21, 12, 0, 0, DateTimeKind.Utc);
         var cutoff = new DateTime(2026, 10, 23, 23, 59, 59, DateTimeKind.Utc);
 
-        // s1: 60 XP (1 test + 1 assignment) -> 1 green test
+        // s1: 100 XP (1 test + FirstSpark 20 + 1 assignment + FirstVictory 20) -> 1 green test
         var s1 = new StudentCourseProfile(1, 10, 1);
         s1.AwardPassedTestXp(101, midWeek);
         s1.AwardAssignmentBonus(201, midWeek);
 
-        // s2: 40 XP (4 green tests)
+        // s2: 60 XP (4 green tests + FirstSpark 20)
         var s2 = new StudentCourseProfile(2, 10, 1);
         s2.AwardPassedTestXp(102, midWeek);
         s2.AwardPassedTestXp(103, midWeek);
         s2.AwardPassedTestXp(104, midWeek);
         s2.AwardPassedTestXp(105, midWeek);
 
-        // s3: 10 XP (1 green test)
+        // s3: 30 XP (1 green test + FirstSpark 20)
         var s3 = new StudentCourseProfile(3, 10, 1);
         s3.AwardPassedTestXp(106, midWeek);
 
@@ -42,22 +42,22 @@ public class WeeklySprintCompetitionTests
 
         Assert.That(standings.Count, Is.EqualTo(3)); // s4 excluded because Score == 0
 
-        // 1st: s1 (60 XP)
+        // 1st: s1 (100 XP)
         Assert.That(standings[0].Profile.UserId, Is.EqualTo(1));
         Assert.That(standings[0].Rank, Is.EqualTo(1));
-        Assert.That(standings[0].Score, Is.EqualTo(60));
+        Assert.That(standings[0].Score, Is.EqualTo(100));
         Assert.That(standings[0].GreenTestsCount, Is.EqualTo(1));
 
-        // 2nd: s2 (40 XP, 4 green tests)
+        // 2nd: s2 (60 XP, 4 green tests)
         Assert.That(standings[1].Profile.UserId, Is.EqualTo(2));
         Assert.That(standings[1].Rank, Is.EqualTo(2));
-        Assert.That(standings[1].Score, Is.EqualTo(40));
+        Assert.That(standings[1].Score, Is.EqualTo(60));
         Assert.That(standings[1].GreenTestsCount, Is.EqualTo(4));
 
-        // 3rd: s3 (10 XP, 1 green test)
+        // 3rd: s3 (30 XP, 1 green test)
         Assert.That(standings[2].Profile.UserId, Is.EqualTo(3));
         Assert.That(standings[2].Rank, Is.EqualTo(3));
-        Assert.That(standings[2].Score, Is.EqualTo(10));
+        Assert.That(standings[2].Score, Is.EqualTo(30));
         Assert.That(standings[2].GreenTestsCount, Is.EqualTo(1));
     }
 
@@ -188,6 +188,35 @@ public class WeeklySprintCompetitionTests
     public void AwardBadges_NullStandings_ShouldThrowContractException()
     {
         Assert.Throws<ContractException>(() => WeeklySprintCompetition.AwardBadges(null, DateTime.UtcNow));
+    }
+
+    [Test]
+    public void AwardBadges_CumulativeSprintBadges_ShouldGrantFullXpOncePerBadgeAndCountInSprint()
+    {
+        var startOfWeek = new DateTime(2026, 10, 19, 0, 0, 0, DateTimeKind.Utc);
+        var midWeek = new DateTime(2026, 10, 21, 12, 0, 0, DateTimeKind.Utc);
+        var cutoff = new DateTime(2026, 10, 23, 23, 59, 59, DateTimeKind.Utc);
+
+        var p1 = new StudentCourseProfile(1, 10, 1);
+        p1.AwardPassedTestXp(1, midWeek, isBadgesEnabled: false); // 10 XP
+
+        var standings = WeeklySprintCompetition.DetermineStandings(new[] { p1 }, startOfWeek, cutoff);
+        var (firstAwarded, _) = WeeklySprintCompetition.AwardBadges(standings, cutoff);
+
+        Assert.That(firstAwarded, Is.EqualTo(5));
+        // 10 + 100 + 80 + 60 + 40 + 40 = 330 XP
+        Assert.That(p1.TotalXp, Is.EqualTo(330));
+
+        // Weekly sprint standings for that same week should include the badge XP
+        var updatedStandings = WeeklySprintCompetition.DetermineStandings(new[] { p1 }, startOfWeek, cutoff);
+        Assert.That(updatedStandings[0].Score, Is.EqualTo(330));
+
+        // Repeating #1 next week awards 0 extra badges and 0 extra XP
+        var nextCutoff = cutoff.AddDays(7);
+        var (repeatAwarded, modifiedRepeat) = WeeklySprintCompetition.AwardBadges(new[] { new WeeklySprintStanding(p1, 1, 10, 1) }, nextCutoff);
+        Assert.That(repeatAwarded, Is.Zero);
+        Assert.That(modifiedRepeat, Is.Empty);
+        Assert.That(p1.TotalXp, Is.EqualTo(330));
     }
 }
 

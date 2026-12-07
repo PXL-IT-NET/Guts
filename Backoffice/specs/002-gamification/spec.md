@@ -3,7 +3,7 @@
 - **Feature ID**: `002-gamification`
 - **Status**: `Implemented`
 - **Created**: `2026-10-27`
-- **Updated**: `2026-11-10`
+- **Updated**: `2026-12-07`
 
 ---
 
@@ -30,7 +30,7 @@ Teachers (`Lector`) are completely excluded from all rankings and do not have a 
 - **US-5 (Compete on Tiered Hall of Fame, View Leaderboards & Teacher Inspection of Student Perspective)**:
   - As a **Student**, I want to view the **Weekly Sprint Leaderboard**, the **Class Championship Leaderboard**, and **only my current league tier** of the **Hall of Fame Leaderboard** where rankings always start at #1 (with gold/silver/bronze medals for the top 3 in my tier and no demotivating global rank displayed), alongside a tier progression header (showing up to 2 previous tiers, my current tier enlarged, and only the next tier to reach unless in the two lowest levels, filtering out any tiers without students) and a motivational callout to overtake the student directly above me.
   - As a **Lector (Teacher)**, I want to be excluded from all rankings and not have a personal Hero Summary card; instead, I want to browse **all Hall of Fame levels** (teacher overview) with tier-relative ranks (no global ranks) AND **select a student** to inspect the **Hero Summary card** and **earned badges** of that student and see the **leaderboards** (Weekly Sprint and Hall of Fame tier) from that student's perspective (in read-only mode).
-- **US-6 (Automated Weekly Sprint Badge Awarding & Hall of Fame Rank Defense Evaluation)**: As the **Background Scheduler**, I want to evaluate the previous ISO week's Sprint Leaderboard every Monday at `00:01 Europe/Brussels` (using a Friday `23:59:59 UTC` cutoff) to award top-5 sprint badges (`SprintGold` through `SprintTop5`), and evaluate the Hall of Fame Leaderboard at the end of the completed week to award a `+5 XP` **Weekly Rank Defense** bonus (`HallOfFameRankDefended`) and the `RankDefender` badge (after 3 defended weeks) to active students who held their `BestHallOfFameRank` without being overtaken.
+- **US-6 (Automated Weekly Sprint Badge Awarding & Hall of Fame Rank Defense Evaluation)**: As the **Background Scheduler**, I want to evaluate the previous ISO week's Sprint Leaderboard every Monday at `00:01 Europe/Brussels` (using a Friday `23:59:59 UTC` cutoff) to award top-5 sprint badges (`SprintGold` through `SprintTop5`, each granting its difficulty-tiered badge XP on first unlock), after evaluating the Hall of Fame Leaderboard at the end of the completed week to award a `+5 XP` **Weekly Rank Defense** bonus (`HallOfFameRankDefended`) and the `RankDefender` badge (after 3 defended weeks) to active students who held their `BestHallOfFameRank` without being overtaken.
 - **US-7 (Weekly Streak Loss & All-Tests-Passed Protection)**: As a **Student**, I want my weekly coding streak (`CurrentStreak`) to be lost if I earn no XP in the last ISO week, **except** when I have already passed all currently available tests in the course, in which case my streak is kept so I am not penalized for having no remaining tests to solve.
 - **US-8 (Thursday Midday Streak Reminder Notification & Throttled Queue)**:
   - As a **Student** with an active streak (`CurrentStreak > 0`), I want to receive an encouraging and supportive reminder email every Thursday around midday if I haven't earned any XP yet in the current week, highlighting my current streak, my next Hall of Fame target to beat, and smart assignment suggestions (focusing on exercises I've started but not yet completed), so that I am motivated to practice and keep my streak alive before the week ends.
@@ -74,29 +74,31 @@ Teachers (`Lector`) are completely excluded from all rankings and do not have a 
          - Within the same UTC calendar day (`timestamp.Date`), the **1st** newly surpassed rank awards `+4 XP`, the **2nd** newly surpassed rank (in the same test run or a subsequent test run on that same UTC day) awards `+2 XP` (topping up to the `6 XP` daily maximum for overtaking multiple students), and the **3rd and subsequent** newly surpassed ranks on the same UTC day award `0 XP`.
        - **Tier Promotion Bonus (`+5 XP`)**: If the student's new Hall of Fame rank places them in a higher Hall of Fame League Tier (`HallOfFameTier`) than their best previously achieved tier (`BestHallOfFameTier`), the student is awarded `+5 XP` for each newly reached tier (`GamificationEventType.HallOfFameTierUp`, `TargetId = (int)tier`).
        - Awarding Overtake and Tier Promotion XP updates the student's `TotalXp` at the end of the test run without triggering recursive secondary overtake evaluations.
+       - Note: Any badge unlocked during steps 1–5 (when `IsBadgesEnabled == true`) also awards its one-time difficulty-tiered `BadgeEarned` XP (`20–100 XP`, stacking on top of action bonuses) before step 6 evaluates Hall of Fame overtake/tier-up progression.
 
-### AC-3: Badge Unlock Conditions
+### AC-3: Badge Unlock Conditions & Difficulty-Tiered XP Rewards
 - **Given** `IsBadgesEnabled == true` for the course
 - **When** a qualifying action occurs for a badge the student does not already own
-- **Then** a `StudentBadge` is added once per `BadgeType`:
-  - `FirstSpark` (`1`, `"First Spark"`, `🌱`): First passing test in the course.
-  - `QuarterCentury` (`19`, `"Quarter Century"`, `🎯`): Reached $\ge 25$ unique `PassedTest` events in the course.
-  - `HalfCentury` (`20`, `"Half Century"`, `🏅`): Reached $\ge 50$ unique `PassedTest` events in the course.
-  - `CenturyClub` (`8`, `"Century Club"`, `💯`): Reached $\ge 100$ unique `PassedTest` events in the course.
-  - `FirstVictory` (`21`, `"First Victory"`, `🏁`): Completed 100% of all tests in a first assignment ($\ge 1$ `AssignmentCompleted` event in the course).
-  - `HighFive` (`22`, `"High Five"`, `🖐️`): Completed 100% of all tests in 5 assignments ($\ge 5$ `AssignmentCompleted` events in the course).
-  - `SpeedDemon` (`2`, `"Speed Demon"`, `⚡`): Top-10 fastest completion of all tests in an assignment.
-  - `CleanSweep` (`4`, `"Clean Sweep"`, `🧹`): Passed 100% of tests across all assignments in a chapter/topic.
-  - `NightOwl` (`5`, `"Night Owl"`, `🦉`): Passing test submitted between `00:00` and `04:59` (`Hour >= 0 && Hour < 5`) in `Europe/Brussels` local time.
-  - `EarlyBird` (`6`, `"Early Bird"`, `🌅`): Passing test submitted between `05:00` and `07:59` (`Hour >= 5 && Hour < 8`) in `Europe/Brussels` local time.
-  - `WeekendWarrior` (`7`, `"Weekend Warrior"`, `⚔️`): Passing test submitted on `Saturday` or `Sunday` in `Europe/Brussels` local time.
-  - `WarmingUp` (`17`, `"Warming Up"`, `🕯️`): Reached a `CurrentStreak` of $\ge 2$ consecutive ISO weeks.
-  - `OnFire` (`9`, `"On Fire"`, `🔥`): Reached a `CurrentStreak` of $\ge 4$ consecutive ISO weeks.
-  - `Unstoppable` (`18`, `"Unstoppable"`, `☄️`): Reached a `CurrentStreak` of $\ge 6$ consecutive ISO weeks.
-  - `IronWill` (`10`, `"Iron Will"`, `🛡️`): Reached a `CurrentStreak` of $\ge 8$ consecutive ISO weeks.
-  - `TeamPowerhouse` (`12`, `"Team Powerhouse"`, `🤝`): Earned the Team Synergy bonus on a project component.
-  - `SprintGold` (`11`), `SprintSilver` (`13`), `SprintBronze` (`14`), `SprintTop4` (`15`), `SprintTop5` (`16`): Cumulative top-5 placement on the Weekly Sprint Leaderboard as of Friday `23:59:59 UTC` (e.g., Rank #1 earns Gold, Silver, Bronze, Top4, and Top5 if not already earned; ties with #1 on both `Score` and `GreenTestsCount` also earn `SprintGold`).
-  - `RankDefender` (`23`, `"Rank Defender"`, `🏰`): Defended Hall of Fame rank without being overtaken in $\ge 3$ ISO weeks ($\ge 3$ `HallOfFameRankDefended` events in the course).
+- **Then** a `StudentBadge` is added once per `BadgeType`, **and** a one-time `GamificationEvent` (`GamificationEventType.BadgeEarned`, `TargetId = badge.Value`, `XpEarned = badge.XpReward`) is recorded and added to `TotalXp` (advancing `LastXpEarnedAt` only when `timestamp` is newer than the current `LastXpEarnedAt`). Badge XP stacks on top of existing repeatable action bonuses (`PassedTest`, `AssignmentCompleted`, `AssignmentCompletedQuickly`, `ChapterCompleted`, `TeamSynergy`, `HallOfFameRankDefended`), counts toward Levels, Hall of Fame, Class Championship, and Weekly Sprint, and is awarded cumulatively for each newly unlocked Weekly Sprint badge with no cap:
+  - `FirstSpark` (`1`, `"First Spark"`, `🌱`, **`+20 XP`**): First passing test in the course.
+  - `QuarterCentury` (`19`, `"Quarter Century"`, `🎯`, **`+40 XP`**): Reached $\ge 25$ unique `PassedTest` events in the course.
+  - `HalfCentury` (`20`, `"Half Century"`, `🏅`, **`+40 XP`**): Reached $\ge 50$ unique `PassedTest` events in the course.
+  - `CenturyClub` (`8`, `"Century Club"`, `💯`, **`+60 XP`**): Reached $\ge 100$ unique `PassedTest` events in the course.
+  - `FirstVictory` (`21`, `"First Victory"`, `🏁`, **`+20 XP`**): Completed 100% of all tests in a first assignment ($\ge 1$ `AssignmentCompleted` event in the course).
+  - `HighFive` (`22`, `"High Five"`, `🖐️`, **`+60 XP`**): Completed 100% of all tests in 5 assignments ($\ge 5$ `AssignmentCompleted` events in the course).
+  - `SpeedDemon` (`2`, `"Speed Demon"`, `⚡`, **`+60 XP`**): Top-10 fastest completion of all tests in an assignment.
+  - `CleanSweep` (`4`, `"Clean Sweep"`, `🧹`, **`+60 XP`**): Passed 100% of tests across all assignments in a chapter/topic.
+  - `NightOwl` (`5`, `"Night Owl"`, `🦉`, **`+20 XP`**): Passing test submitted between `00:00` and `04:59` (`Hour >= 0 && Hour < 5`) in `Europe/Brussels` local time.
+  - `EarlyBird` (`6`, `"Early Bird"`, `🌅`, **`+20 XP`**): Passing test submitted between `05:00` and `07:59` (`Hour >= 5 && Hour < 8`) in `Europe/Brussels` local time.
+  - `WeekendWarrior` (`7`, `"Weekend Warrior"`, `⚔️`, **`+20 XP`**): Passing test submitted on `Saturday` or `Sunday` in `Europe/Brussels` local time.
+  - `WarmingUp` (`17`, `"Warming Up"`, `🕯️`, **`+40 XP`**): Reached a `CurrentStreak` of $\ge 2$ consecutive ISO weeks.
+  - `OnFire` (`9`, `"On Fire"`, `🔥`, **`+60 XP`**): Reached a `CurrentStreak` of $\ge 4$ consecutive ISO weeks.
+  - `Unstoppable` (`18`, `"Unstoppable"`, `☄️`, **`+80 XP`**): Reached a `CurrentStreak` of $\ge 6$ consecutive ISO weeks.
+  - `IronWill` (`10`, `"Iron Will"`, `🛡️`, **`+100 XP`**): Reached a `CurrentStreak` of $\ge 8$ consecutive ISO weeks.
+  - `TeamPowerhouse` (`12`, `"Team Powerhouse"`, `🤝`, **`+40 XP`**): Earned the Team Synergy bonus on a project component.
+  - `SprintGold` (`11`, `"Sprint Gold"`, `🥇`, **`+100 XP`**), `SprintSilver` (`13`, `"Sprint Silver"`, `🥈`, **`+80 XP`**), `SprintBronze` (`14`, `"Sprint Bronze"`, `🥉`, **`+60 XP`**), `SprintTop4` (`15`, `"Sprint Top 4"`, `🎖️`, **`+40 XP`**), `SprintTop5` (`16`, `"Sprint Top 5"`, `⭐`, **`+40 XP`**): Cumulative top-5 placement on the Weekly Sprint Leaderboard as of Friday `23:59:59 UTC` (e.g., Rank #1 earns Gold, Silver, Bronze, Top4, and Top5 if not already earned, granting the XP for each newly unlocked badge; ties with #1 on both `Score` and `GreenTestsCount` also earn `SprintGold`).
+  - `RankDefender` (`23`, `"Rank Defender"`, `🏰`, **`+80 XP`**): Defended Hall of Fame rank without being overtaken in $\ge 3$ ISO weeks ($\ge 3$ `HallOfFameRankDefended` events in the course).
+- **And** in the **Achievement Badges** tab UI, every badge card (both locked and unlocked) displays its `+XX XP` reward pill.
 
 ### AC-4: Leaderboards, Hall of Fame Tiers, Teacher Exclusion & Student Perspective
 - **Given** opted-in student profiles (`ShowInLeaderBoard == true`, excluding any user with the `Lector` role) for a `(courseId, periodId)`
@@ -147,7 +149,7 @@ Teachers (`Lector`) are completely excluded from all rankings and do not have a 
     - `Description`: `"Made 1 test green"` when 1 test was passed, or `"Made {count} tests green"` when multiple tests were passed.
     - `XpEarned`: sum of `XpEarned` across all recent `PassedTest` events (e.g., `100` for 10 passed tests).
     - `CreatedAt`: the latest `CreatedAt` timestamp among the aggregated `PassedTest` events.
-  - All `GamificationEventType.HallOfFameOvertake` events in the window are summarized into a single `RecentXpEventDto` (`"Overtake bonus (surpassed {count} student(s) in Hall of Fame)"`, where `count` is the total number of `HallOfFameOvertake` events in the window and `XpEarned` is their summed XP) whenever their summed `XpEarned > 0`, `GamificationEventType.HallOfFameTierUp` events are listed as `"Hall of Fame level up bonus ({TierName})"`, and `GamificationEventType.HallOfFameRankDefended` events are listed as `"Hall of Fame rank defense bonus"`.
+  - All `GamificationEventType.HallOfFameOvertake` events in the window are summarized into a single `RecentXpEventDto` (`"Overtake bonus (surpassed {count} student(s) in Hall of Fame)"`, where `count` is the total number of `HallOfFameOvertake` events in the window and `XpEarned` is their summed XP) whenever their summed `XpEarned > 0`, `GamificationEventType.HallOfFameTierUp` events are listed as `"Hall of Fame level up bonus ({TierName})"`, `GamificationEventType.HallOfFameRankDefended` events are listed as `"Hall of Fame rank defense bonus"`, and `GamificationEventType.BadgeEarned` events are listed individually as `"Earned badge: {BadgeName}"`.
   - All other non-`PassedTest` bonus events (`AssignmentCompleted`, `AssignmentCompletedQuickly`, `ChapterCompleted`, `TeamSynergy`) remain individual `RecentXpEventDto` items.
   - The resulting `RecentGains.Events` list is ordered by `CreatedAt` descending.
 - **And** `LastLeaderboardVisitDate` is updated to `DateTime.UtcNow` if more than 10 minutes have elapsed since the previous recorded visit (unless the request is made during user impersonation, in which case `LastLeaderboardVisitDate` is not updated).
@@ -192,7 +194,8 @@ Teachers (`Lector`) are completely excluded from all rankings and do not have a 
     2. `currentRank == 1 || currentRank < totalRankedStudents` (the student is either Rank #1 overall or has at least one ranked student behind them).
     3. The student was active during the completed ISO week (earned `> 0 XP` between `startOfWeek` and `sundayEndOfWeek`) **OR** has already passed 100% of all currently available tests in the course (with at least 1 test in the course).
     4. The student has not yet received `GamificationEventType.HallOfFameRankDefended` for `TargetId = year * 100 + weekNumber`.
-- **Then** the student is awarded `+5 XP` (`GamificationEventType.HallOfFameRankDefended`, `TargetId = year * 100 + weekNumber`, `CreatedAt = sundayEndOfWeek`), and if `IsBadgesEnabled == true` and the student has now accumulated $\ge 3$ `HallOfFameRankDefended` events in the course, the `RankDefender` (`23`, `"Rank Defender"`, `🏰`) badge is awarded.
+- **Then** the student is awarded `+5 XP` (`GamificationEventType.HallOfFameRankDefended`, `TargetId = year * 100 + weekNumber`, `CreatedAt = sundayEndOfWeek`), and if `IsBadgesEnabled == true` and the student has now accumulated $\ge 3$ `HallOfFameRankDefended` events in the course, the `RankDefender` (`23`, `"Rank Defender"`, `🏰`, `+80 XP`) badge is awarded.
+- **Note (Monday Job Evaluation Order)**: In `AwardWeeklySprintBadgesAsync`, Weekly Hall of Fame Rank Defense is evaluated **before** awarding Weekly Sprint badges for the completed week so that Sprint badge XP (`Friday 23:59:59 UTC`) does not retroactively push another student below their `BestHallOfFameRank`.
 
 ---
 
@@ -201,7 +204,8 @@ Teachers (`Lector`) are completely excluded from all rankings and do not have a 
 - **DR-1 (Level Formula & Titles)**:
   $$\text{Level} = \lfloor \sqrt{\text{TotalXp} / 25.0} \rfloor + 1$$
   Titles map from Level 1 (`"Byte Novice"`), 2 (`"Syntax Scout"`), 3 (`"Logic Apprentice"`), 4 (`"Code Crafter"`), 5 (`"Algorithm Ace"`), 6 (`"Refactor Ranger"`), 7 (`"System Architect"`), 8 (`"Bug Whisperer"`), 9 (`"Full-Stack Guru"`), to Level 10+ (`"Code Titan"`).
-- **DR-2 (Idempotent XP & Badges)**: Each `(GamificationEventType, TargetId)` combination and each `BadgeType` can be awarded **at most once** per `StudentCourseProfile`.
+- **DR-2 (Idempotent XP & Badges)**: Each `(GamificationEventType, TargetId)` combination and each `BadgeType` (together with its `BadgeEarned` XP event, `TargetId = badge.Value`) can be awarded **at most once** per `StudentCourseProfile`.
+  - When `AwardBadge` grants XP, `LastXpEarnedAt` is updated only if `!LastXpEarnedAt.HasValue || timestamp > LastXpEarnedAt.Value` so Friday-timestamped sprint badges never move `LastXpEarnedAt` backward behind a later weekend event.
 - **DR-3 (`WeeklyStreak` ISO-Week Calculation & Expiration)**:
   - Earning XP in the same ISO year & week leaves the streak unchanged.
   - Earning XP in the immediately following ISO week (`weeksDiff == 1`) increments `CurrentStreak` by 1 and updates `BestStreak = Math.Max(BestStreak, CurrentStreak)`.

@@ -195,4 +195,28 @@ test.describe("Course Gamification (Feature 002)", () => {
     await expect(gamificationPage.classChampionshipCards.first()).not.toContainText("Total XP");
     await expect(gamificationPage.classChampionshipCards.first()).not.toContainText("Total Green Tests");
   });
+
+  test("student sees badge XP rewards in Recent XP Gains and on locked/unlocked badge cards", async ({
+    studentPage,
+  }) => {
+    await setupGamificationApiMocks(studentPage, { enabled: true, isTeacher: false });
+
+    const gamificationPage = new CourseGamificationPage(studentPage);
+    await gamificationPage.goto(1);
+
+    await expect(gamificationPage.recentGainsAlert).toBeVisible();
+    await expect(gamificationPage.recentGainsAlert).toContainText("Earned badge: On Fire");
+    await expect(gamificationPage.recentGainsAlert).toContainText("+60 XP");
+
+    await gamificationPage.tabBadges.click();
+    await expect(gamificationPage.badgeCards).toHaveCount(3);
+
+    const onFireCard = gamificationPage.badgeCards.filter({ hasText: "On Fire" });
+    await expect(onFireCard).toContainText("+60 XP");
+    await expect(onFireCard).toContainText("Unlocked");
+
+    const ironWillCard = gamificationPage.badgeCards.filter({ hasText: "Iron Will" });
+    await expect(ironWillCard).toContainText("+100 XP");
+    await expect(ironWillCard).toContainText("Locked");
+  });
 });

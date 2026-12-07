@@ -66,6 +66,7 @@ public class RecentGainsSummary
                 GamificationEventType.HallOfFameTierUp =>
                     $"Hall of Fame level up bonus ({HallOfFameLeague.GetTierMetadata((HallOfFameTier)evt.TargetId).Name})",
                 GamificationEventType.HallOfFameRankDefended => "Hall of Fame rank defense bonus",
+                GamificationEventType.BadgeEarned => $"Earned badge: {Badge.FromValue(evt.TargetId).Name}",
                 _ => "Gamification bonus"
             };
 

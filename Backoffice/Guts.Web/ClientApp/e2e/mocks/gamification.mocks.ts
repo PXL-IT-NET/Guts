@@ -7,6 +7,7 @@ import {
   ILeaderboardEntryModel,
   IClassGroupLeaderboardEntryModel,
   ICourseClassGroupModel,
+  IBadgeModel,
 } from "../../src/app/viewmodels/gamification.model";
 
 export const mockGamificationConfigEnabled: ICourseGamificationConfigModel = {
@@ -53,12 +54,29 @@ export const mockStudentGamificationProfile: IStudentGamificationProfileModel = 
   bestWeeklyStreak: 4,
   isActiveThisWeek: true,
   totalGreenTests: 18,
+  recentGains: {
+    totalXpGained: 90,
+    previousVisitDate: "2026-10-19T12:00:00Z",
+    events: [
+      {
+        description: "Earned badge: On Fire",
+        xpEarned: 60,
+        createdAt: "2026-10-20T12:00:00Z",
+      },
+      {
+        description: "Made 3 tests green",
+        xpEarned: 30,
+        createdAt: "2026-10-20T11:55:00Z",
+      },
+    ],
+  },
   earnedBadges: [
     {
       value: 1,
       name: "First Spark",
       description: "Made your very first test green in the course.",
-      icon: "⚡",
+      icon: "🌱",
+      xpReward: 20,
       earnedAt: "2026-10-01T10:00:00Z",
     },
     {
@@ -66,10 +84,35 @@ export const mockStudentGamificationProfile: IStudentGamificationProfileModel = 
       name: "On Fire",
       description: "Maintained a streak of 4 consecutive coding weeks.",
       icon: "🔥",
+      xpReward: 60,
       earnedAt: "2026-10-20T12:00:00Z",
     },
   ],
 };
+
+export const mockBadgeMetadata: IBadgeModel[] = [
+  {
+    value: 1,
+    name: "First Spark",
+    description: "Passed your first test in the course",
+    icon: "🌱",
+    xpReward: 20,
+  },
+  {
+    value: 9,
+    name: "On Fire",
+    description: "Maintained a 4-week coding streak",
+    icon: "🔥",
+    xpReward: 60,
+  },
+  {
+    value: 10,
+    name: "Iron Will",
+    description: "Maintained an 8-week coding streak",
+    icon: "🛡️",
+    xpReward: 100,
+  },
+];
 
 export const mockInspectedStudentProfile: IStudentGamificationProfileModel = {
   userId: 303,
@@ -95,7 +138,8 @@ export const mockInspectedStudentProfile: IStudentGamificationProfileModel = {
       value: 1,
       name: "First Spark",
       description: "Made your very first test green in the course.",
-      icon: "⚡",
+      icon: "🌱",
+      xpReward: 20,
       earnedAt: "2026-10-01T10:00:00Z",
     },
   ],
@@ -454,6 +498,14 @@ export async function setupGamificationApiMocks(
       status: 200,
       contentType: "application/json",
       body: JSON.stringify(mockCourseList),
+    });
+  });
+
+  await page.route("**/api/gamification/badges", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(mockBadgeMetadata),
     });
   });
 

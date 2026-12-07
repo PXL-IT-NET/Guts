@@ -9,5 +9,6 @@ public enum GamificationEventType
     AssignmentCompletedQuickly = 5,
     HallOfFameOvertake = 6,
     HallOfFameTierUp = 7,
-    HallOfFameRankDefended = 8
+    HallOfFameRankDefended = 8,
+    BadgeEarned = 9
 }

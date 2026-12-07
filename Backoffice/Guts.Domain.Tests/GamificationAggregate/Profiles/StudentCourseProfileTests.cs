@@ -108,12 +108,14 @@ public class StudentCourseProfileTests
         bool result = profile.AwardPassedTestXp(101, now);
 
         Assert.That(result, Is.True);
-        Assert.That(profile.TotalXp, Is.EqualTo(10));
-        Assert.That(profile.Events.Count, Is.EqualTo(1));
-        var evt = profile.Events.First();
-        Assert.That(evt.EventType, Is.EqualTo(GamificationEventType.PassedTest));
+        Assert.That(profile.TotalXp, Is.EqualTo(30)); // 10 (PassedTest) + 20 (FirstSpark)
+        Assert.That(profile.Events.Count, Is.EqualTo(2));
+        var evt = profile.Events.First(e => e.EventType == GamificationEventType.PassedTest);
         Assert.That(evt.TargetId, Is.EqualTo(101));
         Assert.That(evt.XpEarned, Is.EqualTo(10));
+        var badgeEvt = profile.Events.First(e => e.EventType == GamificationEventType.BadgeEarned);
+        Assert.That(badgeEvt.TargetId, Is.EqualTo(Badge.FirstSpark.Value));
+        Assert.That(badgeEvt.XpEarned, Is.EqualTo(20));
         Assert.That(profile.Badges.Any(b => b.Badge == Badge.FirstSpark), Is.True);
     }
 
@@ -127,8 +129,8 @@ public class StudentCourseProfileTests
         bool secondAttempt = profile.AwardPassedTestXp(101, now.AddMinutes(5));
 
         Assert.That(secondAttempt, Is.False);
-        Assert.That(profile.TotalXp, Is.EqualTo(10));
-        Assert.That(profile.Events.Count, Is.EqualTo(1));
+        Assert.That(profile.TotalXp, Is.EqualTo(30));
+        Assert.That(profile.Events.Count, Is.EqualTo(2));
     }
 
     [Test]
@@ -240,7 +242,7 @@ public class StudentCourseProfileTests
     }
 
     [Test]
-    public void AwardAssignmentBonus_FirstTime_ShouldAdd50Xp_AndDuplicateShouldReturnFalse()
+    public void AwardAssignmentBonus_FirstTime_ShouldAdd50XpAndFirstVictoryBadge_AndDuplicateShouldReturnFalse()
     {
         var profile = _factory.CreateNew(1, 2, 3);
         var now = DateTime.UtcNow;
@@ -250,17 +252,18 @@ public class StudentCourseProfileTests
 
         Assert.That(result, Is.True);
         Assert.That(duplicate, Is.False);
-        Assert.That(profile.TotalXp, Is.EqualTo(50));
+        Assert.That(profile.TotalXp, Is.EqualTo(70)); // 50 + 20 (FirstVictory)
         Assert.That(profile.Events.Any(e => e.EventType == GamificationEventType.AssignmentCompleted && e.TargetId == 55), Is.True);
+        Assert.That(profile.Events.Any(e => e.EventType == GamificationEventType.BadgeEarned && e.TargetId == Badge.FirstVictory.Value && e.XpEarned == 20), Is.True);
     }
 
-    [TestCase(0, 50, 100)] // 1st student: 50 base + 50 quick = 100
-    [TestCase(1, 40, 90)]  // 2nd student: 50 base + 40 quick = 90
-    [TestCase(2, 30, 80)]  // 3rd student: 50 base + 30 quick = 80
-    [TestCase(3, 20, 70)]  // 4th student: 50 base + 20 quick = 70
-    [TestCase(9, 20, 70)]  // 10th student: 50 base + 20 quick = 70
-    [TestCase(10, 0, 50)]  // 11th student: 50 base + 0 quick = 50
-    [TestCase(25, 0, 50)]  // 26th student: 50 base + 0 quick = 50
+    [TestCase(0, 50, 180)] // 1st student: 50 base + 50 quick + 20 FirstVictory + 60 SpeedDemon = 180
+    [TestCase(1, 40, 170)] // 2nd student: 50 base + 40 quick + 20 FirstVictory + 60 SpeedDemon = 170
+    [TestCase(2, 30, 160)] // 3rd student: 50 base + 30 quick + 20 FirstVictory + 60 SpeedDemon = 160
+    [TestCase(3, 20, 150)] // 4th student: 50 base + 20 quick + 20 FirstVictory + 60 SpeedDemon = 150
+    [TestCase(9, 20, 150)] // 10th student: 50 base + 20 quick + 20 FirstVictory + 60 SpeedDemon = 150
+    [TestCase(10, 0, 70)]  // 11th student: 50 base + 0 quick + 20 FirstVictory = 70
+    [TestCase(25, 0, 70)]  // 26th student: 50 base + 0 quick + 20 FirstVictory = 70
     public void AwardAssignmentBonus_WithCompletionRank_ShouldAwardAdditionalQuickBonus(
         int previousCompletions, int expectedQuickXp, int expectedTotalXp)
     {
@@ -296,7 +299,7 @@ public class StudentCourseProfileTests
 
         Assert.That(result, Is.True);
         Assert.That(duplicate, Is.False);
-        Assert.That(profile.TotalXp, Is.EqualTo(100));
+        Assert.That(profile.TotalXp, Is.EqualTo(160)); // 100 + 60 (CleanSweep)
         Assert.That(profile.Badges.Any(b => b.Badge == Badge.CleanSweep), Is.True);
     }
 
@@ -309,7 +312,7 @@ public class StudentCourseProfileTests
         bool result = profile.AwardTeamSynergyBonus(99, now);
 
         Assert.That(result, Is.True);
-        Assert.That(profile.TotalXp, Is.EqualTo(30));
+        Assert.That(profile.TotalXp, Is.EqualTo(70)); // 30 + 40 (TeamPowerhouse)
         Assert.That(profile.Badges.Any(b => b.Badge == Badge.TeamPowerhouse), Is.True);
     }
 
@@ -336,7 +339,7 @@ public class StudentCourseProfileTests
         bool secondResult = profile.AwardTeamSynergyBonus(99, now.AddMinutes(1));
 
         Assert.That(secondResult, Is.False);
-        Assert.That(profile.TotalXp, Is.EqualTo(30));
+        Assert.That(profile.TotalXp, Is.EqualTo(70));
     }
 
     [TestCase(0, 1, "Byte Novice")]
@@ -672,11 +675,13 @@ public class StudentCourseProfileTests
         Assert.That(defendedWeek2, Is.True);
         Assert.That(profile.Badges.Any(b => b.Badge == Badge.RankDefender), Is.False);
 
-        // Week 3 (2026, 43): Student earned 0 new test XP in Week 3, but has passed 100% of course tests (101, 102) and holds Rank 3 -> unlocks RankDefender badge!
+        // Week 3 (2026, 43): Student earned 0 new test XP in Week 3, but has passed 100% of course tests (101, 102) and holds Rank 3 -> unlocks RankDefender badge (+80 XP)!
+        int xpBeforeWeek3 = profile.TotalXp;
         bool defendedWeek3 = profile.EvaluateWeeklyRankDefense(2026, 43, 3, 10, new[] { 101, 102 });
         Assert.That(defendedWeek3, Is.True);
         Assert.That(profile.Events.Count(e => e.EventType == GamificationEventType.HallOfFameRankDefended), Is.EqualTo(3));
         Assert.That(profile.Badges.Any(b => b.Badge == Badge.RankDefender), Is.True);
+        Assert.That(profile.TotalXp, Is.EqualTo(xpBeforeWeek3 + 5 + 80));
     }
 
     [Test]
@@ -791,7 +796,7 @@ public class StudentCourseProfileTests
         profile.AwardPassedTestXp(101, t1);
         var beforeVisitSummary = profile.GetRecentGainsSummary();
         Assert.That(beforeVisitSummary.PreviousVisitDate, Is.Null);
-        Assert.That(beforeVisitSummary.TotalXpGained, Is.EqualTo(10));
+        Assert.That(beforeVisitSummary.TotalXpGained, Is.EqualTo(50)); // 10 (PassedTest) + 20 (FirstSpark) + 20 (WeekendWarrior on Sunday)
 
         profile.RecordLeaderboardVisit(visitTime);
         profile.AwardPassedTestXp(102, t2);
@@ -799,5 +804,60 @@ public class StudentCourseProfileTests
         var afterVisitSummary = profile.GetRecentGainsSummary();
         Assert.That(afterVisitSummary.PreviousVisitDate, Is.EqualTo(visitTime));
         Assert.That(afterVisitSummary.TotalXpGained, Is.EqualTo(10));
+    }
+
+    [Test]
+    public void AwardBadge_ShouldGrantXpOnce_RespectNullAndZeroXp_AndKeepLastXpEarnedAtMonotonic()
+    {
+        var profile = _factory.CreateNew(1, 2, 3);
+        var sunday = new DateTime(2026, 10, 25, 14, 0, 0, DateTimeKind.Utc);
+        var friday = new DateTime(2026, 10, 23, 23, 59, 59, DateTimeKind.Utc);
+        var mondayNext = new DateTime(2026, 10, 26, 9, 0, 0, DateTimeKind.Utc);
+
+        Assert.Throws<Guts.Common.ContractException>(() => profile.AwardBadge(null, sunday));
+
+        // First award grants XP and records BadgeEarned event
+        Assert.That(profile.AwardBadge(Badge.OnFire, sunday), Is.True);
+        Assert.That(profile.TotalXp, Is.EqualTo(60));
+        Assert.That(profile.LastXpEarnedAt, Is.EqualTo(sunday));
+        Assert.That(profile.Events.Count(e => e.EventType == GamificationEventType.BadgeEarned && e.TargetId == Badge.OnFire.Value && e.XpEarned == 60), Is.EqualTo(1));
+
+        // Duplicate award returns false and grants no additional XP
+        Assert.That(profile.AwardBadge(Badge.OnFire, mondayNext), Is.False);
+        Assert.That(profile.TotalXp, Is.EqualTo(60));
+        Assert.That(profile.LastXpEarnedAt, Is.EqualTo(sunday));
+
+        // Older timestamp (e.g. Friday sprint cutoff after Sunday event) grants XP without moving LastXpEarnedAt backward
+        Assert.That(profile.AwardBadge(Badge.SprintTop5, friday), Is.True);
+        Assert.That(profile.TotalXp, Is.EqualTo(100));
+        Assert.That(profile.LastXpEarnedAt, Is.EqualTo(sunday));
+
+        // Newer timestamp advances LastXpEarnedAt
+        Assert.That(profile.AwardBadge(Badge.SprintGold, mondayNext), Is.True);
+        Assert.That(profile.TotalXp, Is.EqualTo(200));
+        Assert.That(profile.LastXpEarnedAt, Is.EqualTo(mondayNext));
+
+        // Unknown / 0-XP badge adds badge without creating a 0-XP BadgeEarned event
+        var zeroXpBadge = Badge.FromValue(9999);
+        Assert.That(profile.AwardBadge(zeroXpBadge, mondayNext.AddMinutes(1)), Is.True);
+        Assert.That(profile.TotalXp, Is.EqualTo(200));
+        Assert.That(profile.Events.Any(e => e.EventType == GamificationEventType.BadgeEarned && e.TargetId == 9999), Is.False);
+    }
+
+    [Test]
+    public void AwardActions_WithBadgesDisabled_ShouldGrantZeroBadgeXp()
+    {
+        var profile = _factory.CreateNew(1, 2, 3);
+        var weekday = new DateTime(2026, 10, 20, 12, 0, 0, DateTimeKind.Utc);
+
+        profile.AwardPassedTestXp(1, weekday, isStreakEnabled: true, isBadgesEnabled: false);
+        profile.AwardAssignmentBonus(1, weekday, previousCompletionsCount: 0, isBadgesEnabled: false);
+        profile.AwardChapterBonus(1, weekday, isBadgesEnabled: false);
+        profile.AwardTeamSynergyBonus(1, weekday, isBadgesEnabled: false);
+
+        // 10 (test) + 50 (assignment) + 50 (1st quick) + 100 (chapter) + 30 (synergy) = 240 XP, 0 badges
+        Assert.That(profile.TotalXp, Is.EqualTo(240));
+        Assert.That(profile.Badges, Is.Empty);
+        Assert.That(profile.Events.Any(e => e.EventType == GamificationEventType.BadgeEarned), Is.False);
     }
 }

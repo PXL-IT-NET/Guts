@@ -72,7 +72,7 @@ public class ClassGroupCompetitionTests
         studentA.Enroll(true, "A1", "CodeCat", groupA.Id, false);
         for (int i = 1; i <= 10; i++)
         {
-            studentA.AwardPassedTestXp(i, DateTime.UtcNow);
+            studentA.AwardPassedTestXp(i, DateTime.UtcNow, isStreakEnabled: false, isBadgesEnabled: false);
         }
 
         // Group B: 2 students with total 300 XP (student 1: 200 XP -> 205, student 2: 100 XP -> 105; total = 310)
@@ -80,14 +80,14 @@ public class ClassGroupCompetitionTests
         studentB1.Enroll(true, "B1", "SyntaxFox", groupB.Id, false);
         for (int i = 1; i <= 20; i++)
         {
-            studentB1.AwardPassedTestXp(i, DateTime.UtcNow);
+            studentB1.AwardPassedTestXp(i, DateTime.UtcNow, isStreakEnabled: false, isBadgesEnabled: false);
         }
 
         var studentB2 = _profileFactory.CreateNew(3, 1, 1);
         studentB2.Enroll(true, "B2", "SyntaxFox", groupB.Id, false);
         for (int i = 1; i <= 10; i++)
         {
-            studentB2.AwardPassedTestXp(i, DateTime.UtcNow);
+            studentB2.AwardPassedTestXp(i, DateTime.UtcNow, isStreakEnabled: false, isBadgesEnabled: false);
         }
 
         var standings = ClassGroupCompetition.DetermineStandings([groupA, groupB], [studentA, studentB1, studentB2], currentUserId: 2);

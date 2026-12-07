@@ -132,7 +132,7 @@ internal class StudentCourseProfileDbRepositoryTests : RepositoryTestsBase
         Assert.That(loadedProfile.Badges, Is.Not.Null);
         Assert.That(loadedProfile.Badges.Any(b => b.Badge == Badge.SprintBronze), Is.True);
         Assert.That(loadedProfile.Events, Is.Not.Null);
-        Assert.That(loadedProfile.Events.Count, Is.EqualTo(1));
+        Assert.That(loadedProfile.Events.Count, Is.EqualTo(3));
         Assert.That(loadedProfile.User, Is.Not.Null);
         Assert.That(loadedProfile.ClassGroup, Is.Not.Null);
     }

@@ -23,6 +23,9 @@
             </div>
             <h6 class="fw-bold mb-1">{{ badge.name }}</h6>
             <p class="small text-body-secondary mb-2">{{ badge.description }}</p>
+            <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle align-self-center mb-2">
+              +{{ badge.xpReward }} XP
+            </span>
             @if (isBadgeEarned(badge.value)) {
               <span class="badge bg-success align-self-center">
                 ✓ Unlocked {{ getBadgeEarnedDate(badge.value) | date:'shortDate' }}

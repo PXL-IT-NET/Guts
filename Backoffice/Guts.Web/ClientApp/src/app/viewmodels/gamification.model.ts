@@ -3,6 +3,7 @@ export interface IBadgeModel {
   name: string;
   description: string;
   icon: string;
+  xpReward: number;
 }
 
 export interface IStudentBadgeModel extends IBadgeModel {

@@ -99,7 +99,7 @@ public class GamificationServiceTests
         {
             AssignmentId = assignmentId,
             UserId = userId,
-            CreateDateTime = DateTime.UtcNow,
+            CreateDateTime = new DateTime(2026, 10, 20, 12, 0, 0, DateTimeKind.Utc),
             TestResults = (List<TestResult>)[new() { TestId = 101, Passed = true }]
         };
 
@@ -139,8 +139,8 @@ public class GamificationServiceTests
 
         await _service.ProcessTestRunAsync(testRun);
 
-        // 10 XP (pass test) + 50 XP (assignment bonus) + 50 XP (quick bonus for 1st) = 110 XP
-        Assert.That(profile.TotalXp, Is.EqualTo(110));
+        // 10 XP (pass test) + 20 XP (FirstSpark) + 50 XP (assignment bonus) + 20 XP (FirstVictory) + 50 XP (quick bonus for 1st) + 60 XP (SpeedDemon) = 210 XP
+        Assert.That(profile.TotalXp, Is.EqualTo(210));
         Assert.That(profile.Badges.Any(b => b.Badge == Badge.SpeedDemon), Is.True);
         Assert.That(profile.Events.Any(e => e.EventType == GamificationEventType.AssignmentCompletedQuickly && e.XpEarned == 50), Is.True);
         _studentCourseProfileRepositoryMock.Verify(r => r.UpdateAsync(profile), Times.Once);
@@ -597,17 +597,19 @@ public class GamificationServiceTests
         _courseClassGroupRepositoryMock.Setup(r => r.GetByCourseAndPeriodAsync(courseId, periodId))
             .ReturnsAsync((List<CourseClassGroup>)[groupA, groupB]);
 
+        var now = new DateTime(2026, 10, 20, 12, 0, 0, DateTimeKind.Utc);
+
         var student1 = new StudentCourseProfile(101, courseId, periodId) { Id = 1 };
         student1.Enroll(true, "Student1", "CodeCat", 1, true);
-        student1.AwardAssignmentBonus(1, DateTime.UtcNow); // +50 XP -> rank 2 in groupA (100% weight) -> 5 + 50 = 55
+        student1.AwardAssignmentBonus(1, now); // +50 XP + 20 FirstVictory = 70 XP -> rank 2 in groupA (100% weight) -> 5 + 70 = 75
 
         var student2 = new StudentCourseProfile(102, courseId, periodId) { Id = 2 };
         student2.Enroll(false, "Student2", "CodeCat", 1, true); // ShowInLeaderBoard = false still contributes to class!
-        student2.AwardChapterBonus(1, DateTime.UtcNow); // +100 XP -> rank 1 in groupA (100% weight) -> 5 + 100 = 105
+        student2.AwardChapterBonus(1, now); // +100 XP + 60 CleanSweep = 160 XP -> rank 1 in groupA (100% weight) -> 5 + 160 = 165
 
         var student3 = new StudentCourseProfile(103, courseId, periodId) { Id = 3 };
         student3.Enroll(true, "Student3", "CodeCat", 2, true);
-        student3.AwardPassedTestXp(1, DateTime.UtcNow); // +10 XP -> rank 1 in groupB (100% weight) -> 5 + 10 = 15
+        student3.AwardPassedTestXp(1, now); // +10 XP + 20 FirstSpark = 30 XP -> rank 1 in groupB (100% weight) -> 5 + 30 = 35
 
         _studentCourseProfileRepositoryMock.Setup(r => r.GetByCourseAndPeriodAsync(courseId, periodId))
             .ReturnsAsync((List<StudentCourseProfile>)[student1, student2, student3]);
@@ -621,14 +623,14 @@ public class GamificationServiceTests
         Assert.That(result[0].ClassGroupName, Is.EqualTo("1TIN-A"));
         Assert.That(result[0].Rank, Is.EqualTo(1));
         Assert.That(result[0].StudentCount, Is.EqualTo(2));
-        Assert.That(result[0].TotalXp, Is.EqualTo(150));
-        Assert.That(result[0].ClassScore, Is.EqualTo(160));
+        Assert.That(result[0].TotalXp, Is.EqualTo(230));
+        Assert.That(result[0].ClassScore, Is.EqualTo(240));
         Assert.That(result[0].IsCurrentUserClass, Is.True);
-        Assert.That(result[0].CurrentUserContribution, Is.EqualTo(55));
+        Assert.That(result[0].CurrentUserContribution, Is.EqualTo(75));
 
         Assert.That(result[1].ClassGroupName, Is.EqualTo("1TIN-B"));
         Assert.That(result[1].Rank, Is.EqualTo(2));
-        Assert.That(result[1].ClassScore, Is.EqualTo(15));
+        Assert.That(result[1].ClassScore, Is.EqualTo(35));
         Assert.That(result[1].IsCurrentUserClass, Is.False);
         Assert.That(result[1].CurrentUserContribution, Is.Null);
     }
@@ -674,9 +676,10 @@ public class GamificationServiceTests
         Assert.That(result, Is.Not.Null);
         Assert.That(result.RecentGains, Is.Not.Null);
         Assert.That(result.RecentGains.PreviousVisitDate, Is.EqualTo(previousVisit));
-        Assert.That(result.RecentGains.TotalXpGained, Is.EqualTo(50));
-        Assert.That(result.RecentGains.Events.Count, Is.EqualTo(1));
-        Assert.That(result.RecentGains.Events[0].XpEarned, Is.EqualTo(50));
+        Assert.That(result.RecentGains.TotalXpGained, Is.EqualTo(70)); // 50 (AssignmentCompleted) + 20 (FirstVictory)
+        Assert.That(result.RecentGains.Events.Count, Is.EqualTo(2));
+        Assert.That(result.RecentGains.Events.Any(e => e.Description == "Completed assignment bonus" && e.XpEarned == 50), Is.True);
+        Assert.That(result.RecentGains.Events.Any(e => e.Description == "Earned badge: First Victory" && e.XpEarned == 20), Is.True);
         _studentCourseProfileRepositoryMock.Verify(r => r.UpdateAsync(It.Is<StudentCourseProfile>(p => p.LastLeaderboardVisitDate.HasValue && p.LastLeaderboardVisitDate.Value > previousVisit)), Times.Once);
     }
 
@@ -1109,16 +1112,17 @@ public class GamificationServiceTests
         periodMock.SetupGet(p => p.Id).Returns(periodId);
         _periodRepositoryMock.Setup(r => r.GetPeriodAsync(periodId)).ReturnsAsync(periodMock.Object);
 
+        var now = new DateTime(2026, 10, 20, 12, 0, 0, DateTimeKind.Utc);
         var p1 = new StudentCourseProfile(1, courseId, periodId)
         {
             User = new User { FirstName = "Alice", LastName = "One" }
         };
-        p1.AwardPassedTestXp(1, DateTime.UtcNow);
-        p1.AwardPassedTestXp(2, DateTime.UtcNow); // 20 XP
+        p1.AwardPassedTestXp(1, now);
+        p1.AwardPassedTestXp(2, now); // 20 + 20 (FirstSpark) = 40 XP
 
         var p2 = new StudentCourseProfile(2, courseId, periodId);
         p2.Enroll(true, "BobGhost", "Ninja", null, true); // UsePseudonym = true
-        p2.AwardPassedTestXp(3, DateTime.UtcNow); // 10 XP
+        p2.AwardPassedTestXp(3, now); // 10 + 20 (FirstSpark) = 30 XP
 
         _studentCourseProfileRepositoryMock.Setup(r => r.GetForLeaderboardByCourseAndPeriodAsync(courseId, periodId))
             .ReturnsAsync((List<StudentCourseProfile>)[p2, p1]);
@@ -1127,12 +1131,13 @@ public class GamificationServiceTests
 
         Assert.That(result.Entries.Count, Is.EqualTo(2));
         Assert.That(result.Entries[0].UserId, Is.EqualTo(1));
-        Assert.That(result.Entries[0].Score, Is.EqualTo(20));
+        Assert.That(result.Entries[0].Score, Is.EqualTo(40));
         Assert.That(result.Entries[0].Rank, Is.EqualTo(1));
         Assert.That(result.Entries[0].IsCurrentUser, Is.True);
 
         Assert.That(result.Entries[1].UserId, Is.EqualTo(2));
         Assert.That(result.Entries[1].DisplayName, Is.EqualTo("BobGhost"));
+        Assert.That(result.Entries[1].Score, Is.EqualTo(30));
     }
 
     [Test]
@@ -1259,7 +1264,7 @@ public class GamificationServiceTests
         {
             AssignmentId = assignmentId,
             UserId = userId,
-            CreateDateTime = DateTime.UtcNow,
+            CreateDateTime = new DateTime(2026, 10, 20, 12, 0, 0, DateTimeKind.Utc),
             TestResults = (List<TestResult>)[new() { TestId = 101, Passed = true }]
         };
 
@@ -1403,17 +1408,17 @@ public class GamificationServiceTests
         var previousVisit = DateTime.UtcNow.AddDays(-2);
         profile.RecordLeaderboardVisit(previousVisit);
 
-        profile.AwardPassedTestXp(999, previousVisit.AddHours(-1));
+        profile.AwardPassedTestXp(999, previousVisit.AddHours(-1), isBadgesEnabled: false);
 
         DateTime latestTestTime = previousVisit.AddHours(1);
         for (int i = 1; i <= 10; i++)
         {
             latestTestTime = previousVisit.AddHours(i);
-            profile.AwardPassedTestXp(i, latestTestTime);
+            profile.AwardPassedTestXp(i, latestTestTime, isBadgesEnabled: false);
         }
 
         DateTime assignmentBonusTime = latestTestTime.AddMinutes(5);
-        profile.AwardAssignmentBonus(10, assignmentBonusTime);
+        profile.AwardAssignmentBonus(10, assignmentBonusTime, isBadgesEnabled: false);
 
         _studentCourseProfileRepositoryMock.Setup(r => r.GetByUserCourseAndPeriodAsync(userId, courseId, periodId))
             .ReturnsAsync(profile);
@@ -1448,7 +1453,7 @@ public class GamificationServiceTests
             User = new User { FirstName = "Bob", LastName = "Builder" }
         };
         var testTime = DateTime.UtcNow.AddMinutes(-15);
-        profile.AwardPassedTestXp(42, testTime);
+        profile.AwardPassedTestXp(42, testTime, isBadgesEnabled: false);
 
         _studentCourseProfileRepositoryMock.Setup(r => r.GetByUserCourseAndPeriodAsync(userId, courseId, periodId))
             .ReturnsAsync(profile);
@@ -1711,8 +1716,8 @@ public class GamificationServiceTests
 
         await _service.ProcessTestRunAsync(testRun);
 
-        // 10 initial + 20 passed tests + 50 assignment bonus + 6 overtake (daily cap for 15 ranks) + 5 tier-up (Obsidian) = 91 XP
-        Assert.That(currentStudent.TotalXp, Is.EqualTo(91));
+        // 10 initial + 20 FirstSpark + 20 passed tests + 50 assignment bonus + 20 FirstVictory + 6 overtake (daily cap for 15 ranks) + 5 tier-up (Obsidian) = 131 XP
+        Assert.That(currentStudent.TotalXp, Is.EqualTo(131));
         Assert.That(currentStudent.BestHallOfFameRank, Is.EqualTo(1));
         Assert.That(currentStudent.BestHallOfFameTier, Is.EqualTo(HallOfFameTier.Obsidian));
         Assert.That(currentStudent.Events.Count(e => e.EventType == GamificationEventType.HallOfFameOvertake), Is.EqualTo(15));
@@ -1921,9 +1926,9 @@ public class GamificationServiceTests
         {
             User = new User { FirstName = "Bob", LastName = "Builder" }
         };
-        profile.AwardPassedTestXp(101, now.AddMinutes(-1));
+        profile.AwardPassedTestXp(101, now.AddMinutes(-1), isBadgesEnabled: false);
         profile.EvaluateHallOfFameProgression(17, 15, now); // Surpasses 2 students (+6 XP daily cap) and enters Obsidian (+5 XP)
-        profile.EvaluateWeeklyRankDefense(isoYear, isoWeek, 15, 20, new[] { 101 }); // +5 XP
+        profile.EvaluateWeeklyRankDefense(isoYear, isoWeek, 15, 20, new[] { 101 }, isBadgesEnabled: false); // +5 XP
 
         _studentCourseProfileRepositoryMock.Setup(r => r.GetByUserCourseAndPeriodAsync(userId, courseId, periodId))
             .ReturnsAsync(profile);
@@ -2313,5 +2318,159 @@ public class GamificationServiceTests
 
         Assert.That(result.CurrentUserRank, Is.Null);
         Assert.That(result.CurrentTier.Tier, Is.EqualTo(HallOfFameTier.Paper));
+    }
+
+    [Test]
+    public async Task GetStudentCourseProfileAsync_WithBadgesEarned_ShouldMapXpRewardAndIncludeInRecentGains()
+    {
+        const int userId = 5;
+        const int courseId = 10;
+        const int periodId = 1;
+        var earnedTime = new DateTime(2026, 10, 20, 12, 0, 0, DateTimeKind.Utc);
+
+        var profile = new StudentCourseProfile(userId, courseId, periodId)
+        {
+            User = new User { FirstName = "Bob", LastName = "Builder" }
+        };
+        profile.AwardBadge(Badge.CleanSweep, earnedTime);
+
+        _studentCourseProfileRepositoryMock.Setup(r => r.GetByUserCourseAndPeriodAsync(userId, courseId, periodId))
+            .ReturnsAsync(profile);
+        _studentCourseProfileRepositoryMock.Setup(r => r.UpdateAsync(It.IsAny<StudentCourseProfile>()))
+            .ReturnsAsync((StudentCourseProfile p) => p);
+
+        var result = await _service.GetStudentCourseProfileAsync(userId, courseId, periodId);
+
+        Assert.That(result.TotalXp, Is.EqualTo(60));
+        Assert.That(result.EarnedBadges, Has.Count.EqualTo(1));
+        Assert.That(result.EarnedBadges[0].Name, Is.EqualTo("Clean Sweep"));
+        Assert.That(result.EarnedBadges[0].XpReward, Is.EqualTo(60));
+
+        Assert.That(result.RecentGains, Is.Not.Null);
+        Assert.That(result.RecentGains.TotalXpGained, Is.EqualTo(60));
+        Assert.That(result.RecentGains.Events, Has.Count.EqualTo(1));
+        Assert.That(result.RecentGains.Events[0].Description, Is.EqualTo("Earned badge: Clean Sweep"));
+        Assert.That(result.RecentGains.Events[0].XpEarned, Is.EqualTo(60));
+    }
+
+    [Test]
+    public async Task AwardWeeklySprintBadgesAsync_ShouldEvaluateRankDefenseBeforeAwardingSprintBadges()
+    {
+        const int courseId = 10;
+        const int periodId = 1;
+        const int year = 2026;
+        const int weekNumber = 43;
+        var priorWeekTime = new DateTime(2026, 10, 14, 12, 0, 0, DateTimeKind.Utc);
+        var sprintWeekTime = new DateTime(2026, 10, 22, 12, 0, 0, DateTimeKind.Utc);
+
+        var course = new Course { Id = courseId, Code = "CSharp" };
+        _courseRepositoryMock.Setup(r => r.GetAllAsync()).ReturnsAsync((List<Course>)[course]);
+        _courseGamificationConfigRepositoryMock.Setup(r => r.GetByCourseIdAsync(courseId))
+            .ReturnsAsync(new CourseGamificationConfig(courseId)
+            {
+                IsGamificationEnabled = true,
+                IsWeeklyStreakEnabled = true,
+                IsLeaderboardEnabled = true,
+                IsBadgesEnabled = true
+            });
+
+        // Student 1 has 110 XP total (mostly from prior week), Rank 1, BestHallOfFameRank = 1, active in week 43 (+10 XP)
+        var s1 = new StudentCourseProfile(1, courseId, periodId);
+        s1.AwardChapterBonus(1, priorWeekTime, isBadgesEnabled: false); // 100 XP
+        s1.AwardPassedTestXp(101, sprintWeekTime, isBadgesEnabled: false); // +10 XP -> 110 XP
+        s1.EvaluateHallOfFameProgression(2, 1, priorWeekTime);
+
+        // Student 2 has 90 XP total, all in week 43 (so #1 on Weekly Sprint -> will receive 320 XP of Sprint badges!)
+        // Without evaluating rank defense BEFORE sprint badges, s2 would jump to 410 XP and break s1's Rank 1 defense!
+        var s2 = new StudentCourseProfile(2, courseId, periodId);
+        s2.AwardAssignmentBonus(1, sprintWeekTime, isBadgesEnabled: false); // 50 XP
+        s2.AwardPassedTestXp(101, sprintWeekTime, isBadgesEnabled: false); // +10 XP
+        s2.AwardPassedTestXp(102, sprintWeekTime, isBadgesEnabled: false); // +10 XP
+        s2.AwardPassedTestXp(103, sprintWeekTime, isBadgesEnabled: false); // +10 XP
+        s2.AwardPassedTestXp(104, sprintWeekTime, isBadgesEnabled: false); // +10 XP -> 90 XP total in week 43
+        s2.EvaluateHallOfFameProgression(2, 2, sprintWeekTime);
+
+        List<StudentCourseProfile> profiles = [s1, s2];
+
+        _studentCourseProfileRepositoryMock.Setup(r => r.GetForLeaderboardByCourseAndPeriodAsync(courseId, periodId))
+            .ReturnsAsync(profiles);
+        _studentCourseProfileRepositoryMock.Setup(r => r.GetForWeeklySprintLeaderboardAsync(courseId, periodId, It.IsAny<DateTime>()))
+            .ReturnsAsync(profiles);
+        _studentCourseProfileRepositoryMock.Setup(r => r.GetByCourseAndPeriodAsync(courseId, periodId))
+            .ReturnsAsync(profiles);
+        _studentCourseProfileRepositoryMock.Setup(r => r.UpdateAsync(It.IsAny<StudentCourseProfile>()))
+            .ReturnsAsync((StudentCourseProfile p) => p);
+        _assignmentRepositoryMock.Setup(r => r.GetCourseTestIdsAsync(courseId, periodId))
+            .ReturnsAsync((List<int>)[101, 102, 103, 104]);
+
+        await _service.AwardWeeklySprintBadgesAsync(year, weekNumber, periodId);
+
+        // s1 defended Rank 1 before s2 received sprint badge XP
+        Assert.That(s1.Events.Any(e => e.EventType == GamificationEventType.HallOfFameRankDefended && e.XpEarned == 5), Is.True);
+        // s2 earned SprintGold..SprintTop5 (+320 XP)
+        Assert.That(s2.Badges.Any(b => b.Badge == Badge.SprintGold), Is.True);
+        Assert.That(s2.TotalXp, Is.EqualTo(90 + 320));
+    }
+
+    [Test]
+    public async Task ProcessTestRunAsync_WhenBadgeXpCausesHallOfFameOvertake_ShouldIncludeBadgeXpInProgression()
+    {
+        const int courseId = 10;
+        const int periodId = 1;
+        const int assignmentId = 42;
+        const int currentStudentId = 2;
+        var baseTime = new DateTime(2026, 10, 20, 12, 0, 0, DateTimeKind.Utc);
+
+        var chapter = new Chapter { Id = 7, CourseId = courseId, PeriodId = periodId };
+        var assignment = new Assignment
+        {
+            Id = assignmentId,
+            TopicId = 7,
+            Topic = chapter
+        };
+        assignment.LoadTests((List<Test>)
+        [
+            new() { Id = 1, TestName = "Test1" },
+            new() { Id = 2, TestName = "Test2" }
+        ]);
+
+        _assignmentRepositoryMock.Setup(r => r.GetSingleWithTestsAndCourseAsync(assignmentId)).ReturnsAsync(assignment);
+        _courseGamificationConfigRepositoryMock.Setup(r => r.GetByCourseIdAsync(courseId))
+            .ReturnsAsync(new CourseGamificationConfig(courseId)
+            {
+                IsGamificationEnabled = true,
+                IsLeaderboardEnabled = true,
+                IsBadgesEnabled = true,
+                IsWeeklyStreakEnabled = true
+            });
+
+        // Competitor is ahead at 25 XP (from 2 tests without badges -> 20 XP? Use 20 XP + 5 defense = 25 XP)
+        var competitor = new StudentCourseProfile(1, courseId, periodId);
+        competitor.AwardPassedTestXp(1, baseTime.AddMinutes(-10), isBadgesEnabled: false);
+        competitor.AwardPassedTestXp(2, baseTime.AddMinutes(-10), isBadgesEnabled: false); // 20 XP
+
+        var currentStudent = new StudentCourseProfile(currentStudentId, courseId, periodId);
+
+        _studentCourseProfileRepositoryMock.Setup(r => r.GetByUserCourseAndPeriodAsync(currentStudentId, courseId, periodId))
+            .ReturnsAsync(currentStudent);
+        _studentCourseProfileRepositoryMock.Setup(r => r.GetForLeaderboardByCourseAndPeriodAsync(courseId, periodId))
+            .ReturnsAsync([competitor, currentStudent]);
+        _assignmentRepositoryMock.Setup(r => r.GetByTopicWithTests(7))
+            .ReturnsAsync((List<Assignment>)[assignment]);
+
+        // Current student passes 1 test: +10 XP + 20 XP (FirstSpark) = 30 XP -> surpasses competitor at 20 XP and earns +4 XP overtake bonus!
+        var testRun = new TestRun
+        {
+            AssignmentId = assignmentId,
+            UserId = currentStudentId,
+            CreateDateTime = baseTime,
+            TestResults = (List<TestResult>)[new() { TestId = 1, Passed = true }]
+        };
+
+        await _service.ProcessTestRunAsync(testRun);
+
+        Assert.That(currentStudent.TotalXp, Is.EqualTo(34)); // 10 + 20 (FirstSpark) + 4 (Overtake)
+        Assert.That(currentStudent.BestHallOfFameRank, Is.EqualTo(1));
+        Assert.That(currentStudent.Events.Any(e => e.EventType == GamificationEventType.HallOfFameOvertake && e.XpEarned == 4), Is.True);
     }
 }

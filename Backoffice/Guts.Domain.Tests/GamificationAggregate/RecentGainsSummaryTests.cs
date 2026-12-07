@@ -113,4 +113,30 @@ public class RecentGainsSummaryTests
         Assert.That(summary.Gains[2].Description, Is.EqualTo("Made 1 test green"));
         Assert.That(summary.Gains[2].XpEarned, Is.EqualTo(10));
     }
+
+    [Test]
+    public void Constructor_BadgeEarnedEvents_ListsEachBadgeIndividuallyInDescendingOrder()
+    {
+        var t1 = new DateTime(2026, 3, 1, 10, 0, 0, DateTimeKind.Utc);
+        var t2 = new DateTime(2026, 3, 1, 12, 0, 0, DateTimeKind.Utc);
+
+        var events = new List<GamificationEvent>
+        {
+            new() { EventType = GamificationEventType.BadgeEarned, XpEarned = 20, CreatedAt = t1, TargetId = Badge.FirstSpark.Value },
+            new() { EventType = GamificationEventType.BadgeEarned, XpEarned = 60, CreatedAt = t2, TargetId = Badge.CleanSweep.Value }
+        };
+
+        var summary = new RecentGainsSummary(null, events);
+
+        Assert.That(summary.TotalXpGained, Is.EqualTo(80));
+        Assert.That(summary.Gains, Has.Count.EqualTo(2));
+
+        Assert.That(summary.Gains[0].Description, Is.EqualTo("Earned badge: Clean Sweep"));
+        Assert.That(summary.Gains[0].XpEarned, Is.EqualTo(60));
+        Assert.That(summary.Gains[0].CreatedAt, Is.EqualTo(t2));
+
+        Assert.That(summary.Gains[1].Description, Is.EqualTo("Earned badge: First Spark"));
+        Assert.That(summary.Gains[1].XpEarned, Is.EqualTo(20));
+        Assert.That(summary.Gains[1].CreatedAt, Is.EqualTo(t1));
+    }
 }

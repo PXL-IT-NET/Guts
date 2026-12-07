@@ -698,7 +698,6 @@ public class GamificationService(
         foreach (var course in courses)
         {
             var config = await courseGamificationConfigRepository.GetByCourseIdAsync(course.Id);
-            await AwardWeeklySprintBadgesForCourseAsync(course, period.Id, sprintWeek, config);
 
             IReadOnlyList<int> cachedCourseTestIds = null;
             async Task<IReadOnlyList<int>> GetCourseTestIdsAsync()
@@ -711,6 +710,7 @@ public class GamificationService(
             }
 
             await EvaluateWeeklyRankDefenseForCourseAsync(course, period.Id, sprintWeek, config, GetCourseTestIdsAsync);
+            await AwardWeeklySprintBadgesForCourseAsync(course, period.Id, sprintWeek, config);
             await EvaluateWeeklyStreaksForCourseAsync(course, period.Id, nextMonday, config, GetCourseTestIdsAsync);
         }
     }
@@ -856,6 +856,7 @@ public class GamificationService(
             Name = b.Badge.Name,
             Description = b.Badge.Description,
             Icon = b.Badge.Icon,
+            XpReward = b.Badge.XpReward,
             EarnedAt = b.EarnedAt
         }).OrderBy(b => b.EarnedAt).ToList();
 

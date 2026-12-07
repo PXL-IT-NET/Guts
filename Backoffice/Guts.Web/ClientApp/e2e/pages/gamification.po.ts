@@ -25,6 +25,8 @@ export class CourseGamificationPage {
   readonly adminNewClassNameInput: Locator;
   readonly adminAddClassButton: Locator;
   readonly adminClassList: Locator;
+  readonly badgeCards: Locator;
+  readonly recentGainsAlert: Locator;
 
   constructor(page: Page) {
     this.page = page;
@@ -51,6 +53,8 @@ export class CourseGamificationPage {
     this.adminNewClassNameInput = page.locator("#adminNewClassNameInput");
     this.adminAddClassButton = page.getByRole("button", { name: /Add Class/i });
     this.adminClassList = page.locator("app-course-gamification-admin .list-group-item");
+    this.badgeCards = page.locator("app-course-gamification-badges .card.h-100");
+    this.recentGainsAlert = page.locator("#recentGainsAlert");
   }
 
   async goto(courseId = 1) {

@@ -75,7 +75,8 @@ flowchart TD
      - `AwardPassedTestXp`: awards `10 XP` per unique passing test; when `isBadgesEnabled == true`, awards `FirstSpark` ($\ge 1$ passed test), `QuarterCentury` ($\ge 25$ passed tests), `HalfCentury` ($\ge 50$ passed tests), `CenturyClub` ($\ge 100$ passed tests), time-of-day badges (`NightOwl`, `EarlyBird`), and `WeekendWarrior` (evaluating time-of-day and weekend checks in `Europe/Brussels` local time while storing the UTC `timestamp` as `EarnedAt`).
      - `AwardAssignmentBonus`: awards `50 XP` (+ quick completion speed bonus); when `isBadgesEnabled == true`, awards `FirstVictory` ($\ge 1$ completed assignment in the course), `HighFive` ($\ge 5$ completed assignments in the course), and `SpeedDemon` (if top-10 fastest).
      - `RecordWeeklyActivity`: updates `WeeklyStreak`; when `isBadgesEnabled == true`, awards `WarmingUp` (`CurrentStreak >= 2`), `OnFire` (`CurrentStreak >= 4`), `Unstoppable` (`CurrentStreak >= 6`), and `IronWill` (`CurrentStreak >= 8`).
-     - `AwardChapterBonus`, `AwardTeamSynergyBonus`, `AwardBadge`, `NeedsWeeklyStreakEvaluation`, `EvaluateWeeklyStreak`
+     - `AwardChapterBonus`, `AwardTeamSynergyBonus`, `NeedsWeeklyStreakEvaluation`, `EvaluateWeeklyStreak`
+     - `AwardBadge(Badge badge, DateTime timestamp)`: enforces `badge != null`, ensures each badge type is awarded at most once, records `StudentBadge`, and when `badge.XpReward > 0` and no `(BadgeEarned, badge.Value)` event exists yet, adds `badge.XpReward` to `TotalXp`, updates `LastXpEarnedAt` only when `!LastXpEarnedAt.HasValue || timestamp > LastXpEarnedAt.Value`, and adds `GamificationEvent(Id, GamificationEventType.BadgeEarned, badge.Value, badge.XpReward, timestamp)`.
      - **New**: `public bool EvaluateHallOfFameProgression(int previousRank, int newRank, DateTime timestamp)` (`[AC-2]`, `[DR-8]`):
        - Enforces `Contracts.Require(previousRank > 0, "Previous rank must be positive.")` and `Contracts.Require(newRank > 0, "New rank must be positive.")`.
        - Computes effective prior best rank: `int effectiveBestRank = BestHallOfFameRank.HasValue ? Math.Min(BestHallOfFameRank.Value, previousRank) : previousRank;`
@@ -104,30 +105,30 @@ flowchart TD
        - Computes `int weekTargetId = year * 100 + weekNumber;`. If `(HallOfFameRankDefended, weekTargetId)` already exists, returns `false`.
        - Awards `+5 XP` (`GamificationEventType.HallOfFameRankDefended`, `TargetId = weekTargetId`, `CreatedAt = endOfWeek`), updates `BestHallOfFameRank = currentRank`, and if `isBadgesEnabled == true` and `Events.Count(e => e.EventType == GamificationEventType.HallOfFameRankDefended) >= 3`, awards `BadgeType.RankDefender` (`earnedAt = endOfWeek`).
 
-3. **`GamificationEvent` (`GamificationEvent.cs`) & `GamificationEventType` (`GamificationEventType.cs`) & `BadgeType` (`BadgeType.cs`)**
-   - `BadgeType` enum values (`1..23`, excluding `3`):
-     - `FirstSpark = 1` (`"First Spark"`, `🌱`)
-     - `SpeedDemon = 2` (`"Speed Demon"`, `⚡`)
-     - `CleanSweep = 4` (`"Clean Sweep"`, `🧹`)
-     - `NightOwl = 5` (`"Night Owl"`, `🦉`)
-     - `EarlyBird = 6` (`"Early Bird"`, `🌅`)
-     - `WeekendWarrior = 7` (`"Weekend Warrior"`, `⚔️`)
-     - `CenturyClub = 8` (`"Century Club"`, `💯`)
-     - `OnFire = 9` (`"On Fire"`, `🔥`)
-     - `IronWill = 10` (`"Iron Will"`, `🛡️`)
-     - `SprintGold = 11` (`"Sprint Gold"`, `🥇`)
-     - `TeamPowerhouse = 12` (`"Team Powerhouse"`, `🤝`)
-     - `SprintSilver = 13` (`"Sprint Silver"`, `🥈`)
-     - `SprintBronze = 14` (`"Sprint Bronze"`, `🥉`)
-     - `SprintTop4 = 15` (`"Sprint Top 4"`, `🎖️`)
-     - `SprintTop5 = 16` (`"Sprint Top 5"`, `⭐`)
-     - `WarmingUp = 17` (`"Warming Up"`, `🕯️` — `"Maintained a 2-week coding streak"`)
-     - `Unstoppable = 18` (`"Unstoppable"`, `☄️` — `"Maintained a 6-week coding streak"`)
-     - `QuarterCentury = 19` (`"Quarter Century"`, `🎯` — `"Achieved 25 unique passing tests in the course"`)
-     - `HalfCentury = 20` (`"Half Century"`, `🏅` — `"Achieved 50 unique passing tests in the course"`)
-     - `FirstVictory = 21` (`"First Victory"`, `🏁` — `"Completed all tests of your first assignment"`)
-     - `HighFive = 22` (`"High Five"`, `🖐️` — `"Completed all tests of 5 assignments in the course"`)
-     - `RankDefender = 23` (`"Rank Defender"`, `🏰` — `"Defended your Hall of Fame rank without being overtaken for 3 weeks"`)
+3. **`GamificationEvent` (`GamificationEvent.cs`), `GamificationEventType` (`GamificationEventType.cs`) & `Badge` (`Badge.cs`)**
+   - `Badge` Value Object values (`1..23`, excluding `3`), each carrying `XpReward` (`20–100 XP`; `0` for unknown fallback via `Badge.FromValue`):
+     - `FirstSpark = 1` (`"First Spark"`, `🌱`, `20 XP`)
+     - `SpeedDemon = 2` (`"Speed Demon"`, `⚡`, `60 XP`)
+     - `CleanSweep = 4` (`"Clean Sweep"`, `🧹`, `60 XP`)
+     - `NightOwl = 5` (`"Night Owl"`, `🦉`, `20 XP`)
+     - `EarlyBird = 6` (`"Early Bird"`, `🌅`, `20 XP`)
+     - `WeekendWarrior = 7` (`"Weekend Warrior"`, `⚔️`, `20 XP`)
+     - `CenturyClub = 8` (`"Century Club"`, `💯`, `60 XP`)
+     - `OnFire = 9` (`"On Fire"`, `🔥`, `60 XP`)
+     - `IronWill = 10` (`"Iron Will"`, `🛡️`, `100 XP`)
+     - `SprintGold = 11` (`"Sprint Gold"`, `🥇`, `100 XP`)
+     - `TeamPowerhouse = 12` (`"Team Powerhouse"`, `🤝`, `40 XP`)
+     - `SprintSilver = 13` (`"Sprint Silver"`, `🥈`, `80 XP`)
+     - `SprintBronze = 14` (`"Sprint Bronze"`, `🥉`, `60 XP`)
+     - `SprintTop4 = 15` (`"Sprint Top 4"`, `🎖️`, `40 XP`)
+     - `SprintTop5 = 16` (`"Sprint Top 5"`, `⭐`, `40 XP`)
+     - `WarmingUp = 17` (`"Warming Up"`, `🕯️` — `"Maintained a 2-week coding streak"`, `40 XP`)
+     - `Unstoppable = 18` (`"Unstoppable"`, `☄️` — `"Maintained a 6-week coding streak"`, `80 XP`)
+     - `QuarterCentury = 19` (`"Quarter Century"`, `🎯` — `"Achieved 25 unique passing tests in the course"`, `40 XP`)
+     - `HalfCentury = 20` (`"Half Century"`, `🏅` — `"Achieved 50 unique passing tests in the course"`, `40 XP`)
+     - `FirstVictory = 21` (`"First Victory"`, `🏁` — `"Completed all tests of your first assignment"`, `20 XP`)
+     - `HighFive = 22` (`"High Five"`, `🖐️` — `"Completed all tests of 5 assignments in the course"`, `60 XP`)
+     - `RankDefender = 23` (`"Rank Defender"`, `🏰` — `"Defended your Hall of Fame rank without being overtaken for 3 weeks"`, `80 XP`)
    - `GamificationEventType` enum values:
      - `PassedTest = 1`
      - `AssignmentCompleted = 2`
@@ -137,6 +138,7 @@ flowchart TD
      - `HallOfFameOvertake = 6` (`TargetId = surpassedRank`, `XpEarned = 4, 2, or 0` capped at `6 XP/day`)
      - `HallOfFameTierUp = 7` (`TargetId = (int)reachedTier`, `XpEarned = 5`)
      - `HallOfFameRankDefended = 8` (`TargetId = year * 100 + weekNumber`, `XpEarned = 5`)
+     - `BadgeEarned = 9` (`TargetId = badge.Value`, `XpEarned = badge.XpReward`)
 
 4. **`CourseClassGroup` (`CourseClassGroup.cs`)** (`[AC-4]`, `[DR-13]`):
    - Encapsulates Class Championship stepped-bracket scoring:
@@ -156,7 +158,7 @@ flowchart TD
    - Pure domain event aggregator and Value Object encapsulating recent XP gain summarization:
      - Aggregates multiple `PassedTest` events into a single entry: `"Made {count} test(s) green"` with summed XP and latest event timestamp.
      - Aggregates multiple `HallOfFameOvertake` events into a single entry: `"Overtake bonus (surpassed {count} student(s) in Hall of Fame)"` with summed XP.
-     - Maps `HallOfFameTierUp`, `HallOfFameRankDefended`, and other bonus events individually with intention-revealing descriptions.
+     - Maps `HallOfFameTierUp`, `HallOfFameRankDefended`, `BadgeEarned` (`"Earned badge: {BadgeName}"`), and other bonus events individually with intention-revealing descriptions.
      - Computes `TotalXpGained` across all aggregated gains.
 
 6. **`WeeklySprintCompetition` (`WeeklySprintCompetition.cs`) & `ClassGroupCompetition` (`ClassGroupCompetition.cs`)**:
@@ -260,13 +262,13 @@ flowchart TD
     - Delegates recent XP event summarization to domain aggregator `RecentGainsSummary`:
       - Aggregates `PassedTest` events into `"Made {count} test(s) green"`.
       - Aggregates `HallOfFameOvertake` events into a single entry with summed XP.
-      - Maps `HallOfFameTierUp`, `HallOfFameRankDefended`, and other bonuses to individual entries.
+      - Maps `HallOfFameTierUp`, `HallOfFameRankDefended`, `BadgeEarned` (`"Earned badge: {BadgeName}"`), and other bonuses to individual entries.
     - Evaluates weekly streak expiration via `profile.NeedsWeeklyStreakEvaluation` and `profile.EvaluateWeeklyStreak`.
   - `AwardWeeklySprintBadgesAsync(int year, int weekNumber, int? periodId = null)` (`[US-6]`, `[AC-6]`, `[AC-8]`):
-    - Awards weekly sprint badges for the completed ISO week `(year, weekNumber)` (Friday `23:59:59 UTC` cutoff).
-    - Evaluates weekly Hall of Fame Rank Defense for each active course where `IsGamificationEnabled && IsLeaderboardEnabled`:
+    - Evaluates weekly Hall of Fame Rank Defense first for each active course where `IsGamificationEnabled && IsLeaderboardEnabled`:
       - Ranks opted-in students with `TotalXp > 0` by `[DR-7]` ordering (`TotalXp` descending, `LastXpEarnedAt` ascending, `Id` ascending).
-      - Invokes `profile.EvaluateWeeklyRankDefense(year, weekNumber, currentRank, totalRankedStudents, startOfWeek, sundayEndOfWeek, courseTestIds, config.IsBadgesEnabled)` and persists modified profiles via `UpdateRangeAsync`.
+      - Invokes `profile.EvaluateWeeklyRankDefense(...)` and persists modified profiles via `UpdateRangeAsync`.
+    - Awards weekly sprint badges for the completed ISO week `(year, weekNumber)` (Friday `23:59:59 UTC` cutoff) afterward so Sprint badge XP does not retroactively alter Rank Defense eligibility.
     - Evaluates weekly streak resets for the new Monday (`nextMonday`).
   - `GetWeeklySprintLeaderboardAsync(int courseId, int currentUserId, int? periodId = null)`:
     - Highlights `IsCurrentUser = item.Profile.UserId == currentUserId` (where `currentUserId` is the authenticated student or the Lector's `perspectiveUserId`).
@@ -312,6 +314,7 @@ flowchart TD
     - `IReadOnlyList<StreakReminderAssignmentDto> RecommendedAssignments { get; set; }`
 
 ### DTOs (`Guts.Application/Dtos/Gamification/GamificationDtos.cs`)
+- Updated `StudentBadgeDto`: adds `int XpReward` (and `Badge` metadata endpoint serializes `XpReward`).
 - Updated `LeaderboardEntryDto`:
   - Adds `HallOfFameTier Tier { get; set; }`, `string TierName { get; set; }`, and `string TierIcon { get; set; }`.
 - New DTOs:
@@ -346,6 +349,7 @@ flowchart TD
   - Map `BestHallOfFameRank` (`IsRequired(false)`) and `BestHallOfFameTier` (`IsRequired(false)`).
 - **Migration Required?**: `Yes`
   - Migration name: `AddHallOfFameTiersAndBestRank` (adds nullable `BestHallOfFameRank` and `BestHallOfFameTier` integer columns to `StudentCourseProfiles`).
+  - Migration name: `BackfillBadgeXpRewards` (data migration inserting missing `GamificationEvents` rows with `EventType = 9` / `CreatedAt = StudentBadges.EarnedAt` and updating `StudentCourseProfiles.TotalXp` and `LastXpEarnedAt`, with a reversible `Down` migration).
 
 ### Repository Implementations (`Guts.Infrastructure/Repositories/StudentCourseProfileDbRepository.cs`)
 - `IsUserLectorAsync(int userId)`:
@@ -441,7 +445,9 @@ flowchart TD
 4. **`CourseGamificationHeroComponent` (`course-gamification-hero.component.ts` & `.html`)**:
    - Accepts `@Input() public readOnly: boolean = false;`.
    - When `readOnly` is `true`, the "Customize Profile" / settings button is hidden and `openSettings()` is disabled so teachers cannot alter a student's profile settings.
-5. **`CourseGamificationClassChampionshipComponent` (`course-gamification-class-championship.component.ts` & `.html`)**:
+5. **`CourseGamificationBadgesComponent` (`course-gamification-badges.component.ts` & `.html`)**:
+   - Displays all badge metadata from `GET /api/gamification/badges`, rendering a `+{{ badge.xpReward }} XP` reward pill on every badge card (both locked and unlocked).
+6. **`CourseGamificationClassChampionshipComponent` (`course-gamification-class-championship.component.ts` & `.html`)**:
    - Accepts `@Input() public courseId: number = 0;`, `@Input() public periodId?: number;`, `@Input() public isTeacher: boolean = false;`, and `@Input() public perspectiveUserId?: number | null;`.
    - Calls `gamificationService.getClassLeaderboard(courseId, periodId, perspectiveUserId)`.
    - Displays a personal contribution callout banner when an entry has `isCurrentUserClass && currentUserContribution != null` showing the student's class name and their personal contribution in score points (`currentUserContribution` pts), without exposing internal bracket multipliers.
