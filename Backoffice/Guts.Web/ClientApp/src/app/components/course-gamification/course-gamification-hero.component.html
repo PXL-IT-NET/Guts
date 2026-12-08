@@ -46,20 +46,51 @@
             </div>
           </div>
         </div>
-        @if (!readOnly) {
-          <div class="col-auto">
+        <div class="col-auto d-flex align-items-center gap-2">
+          <button
+            type="button"
+            class="btn btn-outline-secondary"
+            id="openXpInfoModalBtn"
+            aria-label="How XP and badges are rewarded"
+            title="How XP &amp; Badges work"
+            (click)="openXpInfoModal()"
+          >
+            <i class="bi bi-info-circle" aria-hidden="true"></i>
+          </button>
+          @if (!readOnly) {
             <button class="btn btn-outline-primary" id="openSettingsBtn" (click)="openSettings()">
               <i class="bi bi-gear-fill me-1"></i> Gamer Settings
             </button>
-          </div>
-        } @else {
-          <div class="col-auto">
+          } @else {
             <span class="badge bg-secondary py-2 px-3" id="teacherPerspectiveBadge">
               <i class="bi bi-eye-fill me-1"></i> Student Perspective
             </span>
-          </div>
-        }
+          }
+        </div>
       </div>
+
+      <!-- One-Time Retroactive Authenticity XP Adjustment Notice -->
+      @if (profile.retroactiveXpAdjustment && profile.retroactiveXpAdjustment.xpReclaimed > 0) {
+        <div
+          class="alert alert-warning mt-3 mb-0 d-flex align-items-center justify-content-between flex-wrap gap-2"
+          id="retroactiveXpAdjustmentAlert"
+        >
+          <div class="d-flex align-items-center gap-2">
+            <span class="fs-4">⚖️</span>
+            <div>
+              <strong class="d-block">
+                XP adjusted (-{{ profile.retroactiveXpAdjustment.xpReclaimed }} XP) after authentic completion review
+              </strong>
+              <small class="text-body-secondary">
+                Completion bonuses require building solutions iteratively across multiple test runs with genuine time investment. Base green-test XP and badges remain untouched.
+              </small>
+            </div>
+          </div>
+          <span class="badge bg-warning text-dark fs-6">
+            -{{ profile.retroactiveXpAdjustment.xpReclaimed }} XP
+          </span>
+        </div>
+      }
 
       <!-- Recent XP Gains Insight -->
       @if (profile.recentGains && profile.recentGains.totalXpGained > 0) {
@@ -126,6 +157,17 @@
               profile.recentGains.previousVisitDate | date: "dd/MM/yyyy HH:mm"
             }}. Keep pushing to earn more XP!</span
           >
+        </div>
+      }
+      @if (config?.requireAuthenticCompletion !== false) {
+        <div
+          class="mt-3 pt-2 border-top text-body-secondary small"
+          id="heroBaselineTip"
+        >
+          <i class="bi bi-lightbulb text-warning me-1" aria-hidden="true"></i>
+          <strong>Tip:</strong> Run all tests once before you start working on
+          an exercise so your progress counts toward Authentic Completion
+          bonuses.
         </div>
       }
     </div>
@@ -257,4 +299,183 @@
       </div>
     </div>
   </div>
+}
+
+<!-- How XP & Badges Work Modal -->
+@if (showXpInfoModal) {
+  <dialog
+    open
+    class="modal fade show d-block border-0 p-0 m-0 w-100 h-100"
+    id="xpInfoModal"
+    aria-modal="true"
+    aria-labelledby="xpInfoModalTitle"
+    tabindex="-1"
+    style="background-color: rgba(0, 0, 0, 0.5); max-width: none; max-height: none; color: inherit"
+  >
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-lg">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h5 class="modal-title fw-bold" id="xpInfoModalTitle">
+            <i class="bi bi-info-circle-fill text-primary me-2" aria-hidden="true"></i>
+            How XP &amp; Badges Work
+          </h5>
+          <button
+            type="button"
+            class="btn-close"
+            aria-label="Close"
+            (click)="closeXpInfoModal()"
+          ></button>
+        </div>
+        <div class="modal-body">
+          <h6 class="fw-bold mb-2">⚡ How You Earn XP</h6>
+          <ul class="list-group list-group-flush mb-3 border rounded">
+            <li class="list-group-item py-2 d-flex justify-content-between align-items-start gap-2">
+              <div>
+                <strong>Green Tests</strong>
+                <div class="small text-body-secondary">Awarded once for every unique test you pass.</div>
+              </div>
+              <span class="badge bg-success-subtle text-success border border-success-subtle">+10 XP / test</span>
+            </li>
+            @if (config?.requireAuthenticCompletion !== false) {
+              <li class="list-group-item py-2 d-flex justify-content-between align-items-start gap-2">
+                <div>
+                  <strong>Authentic Completion Bonus</strong>
+                  <div class="small text-body-secondary">
+                    Awarded when all tests in an exercise pass and the assignment is completed authentically.
+                  </div>
+                </div>
+                <span class="badge bg-success-subtle text-success border border-success-subtle">+50 XP</span>
+              </li>
+              <li class="list-group-item py-2 d-flex justify-content-between align-items-start gap-2">
+                <div>
+                  <strong>Top-10 Speed Bonus</strong>
+                  <div class="small text-body-secondary">
+                    Extra XP for the first 10 students to authentically complete an exercise (1st: +50, 2nd: +40, 3rd: +30, 4th–10th: +20).
+                  </div>
+                </div>
+                <span class="badge bg-success-subtle text-success border border-success-subtle">+20 to +50 XP</span>
+              </li>
+              <li class="list-group-item py-2 d-flex justify-content-between align-items-start gap-2">
+                <div>
+                  <strong>Authentic Chapter Bonus</strong>
+                  <div class="small text-body-secondary">
+                    Awarded once all exercises in a chapter or topic are completed authentically.
+                  </div>
+                </div>
+                <span class="badge bg-success-subtle text-success border border-success-subtle">+100 XP</span>
+              </li>
+            } @else {
+              <li class="list-group-item py-2 d-flex justify-content-between align-items-start gap-2">
+                <div>
+                  <strong>Completion Bonus</strong>
+                  <div class="small text-body-secondary">Awarded when all tests in an exercise pass.</div>
+                </div>
+                <span class="badge bg-success-subtle text-success border border-success-subtle">+50 XP</span>
+              </li>
+              <li class="list-group-item py-2 d-flex justify-content-between align-items-start gap-2">
+                <div>
+                  <strong>Top-10 Speed Bonus</strong>
+                  <div class="small text-body-secondary">
+                    Extra XP for the first 10 students to complete an exercise (1st: +50, 2nd: +40, 3rd: +30, 4th–10th: +20).
+                  </div>
+                </div>
+                <span class="badge bg-success-subtle text-success border border-success-subtle">+20 to +50 XP</span>
+              </li>
+              <li class="list-group-item py-2 d-flex justify-content-between align-items-start gap-2">
+                <div>
+                  <strong>Chapter Bonus</strong>
+                  <div class="small text-body-secondary">Awarded once all exercises in a chapter or topic are completed.</div>
+                </div>
+                <span class="badge bg-success-subtle text-success border border-success-subtle">+100 XP</span>
+              </li>
+            }
+            @if (config?.isTeamSynergyEnabled !== false) {
+              <li class="list-group-item py-2 d-flex justify-content-between align-items-start gap-2">
+                <div>
+                  <strong>Team Synergy Bonus</strong>
+                  <div class="small text-body-secondary">Awarded to every team member on a project component when everyone contributes at least one green test and the team reaches 100%.</div>
+                </div>
+                <span class="badge bg-success-subtle text-success border border-success-subtle">+30 XP</span>
+              </li>
+            }
+            @if (config?.isLeaderboardEnabled !== false) {
+              <li
+                class="list-group-item py-2 d-flex justify-content-between align-items-start gap-2"
+                id="xpInfoOvertakeItem"
+              >
+                <div>
+                  <strong>Overtaking in the Hall of Fame</strong>
+                  <div class="small text-body-secondary">
+                    When you are visible on the Hall of Fame and reach a new personal best rank by passing another student, you earn <strong>+4 XP</strong> for the 1st student overtaken that day and <strong>+2 XP</strong> for a 2nd student on the same day (capped at <strong>+6 XP/day</strong>). Each rank position can only be earned once.
+                  </div>
+                </div>
+                <span class="badge bg-success-subtle text-success border border-success-subtle">+4 to +6 XP / day</span>
+              </li>
+              <li class="list-group-item py-2 d-flex justify-content-between align-items-start gap-2">
+                <div>
+                  <strong>League Tier Promotion</strong>
+                  <div class="small text-body-secondary">
+                    Awarded each time you climb into a higher Hall of Fame league tier for the first time.
+                  </div>
+                </div>
+                <span class="badge bg-success-subtle text-success border border-success-subtle">+5 XP / tier</span>
+              </li>
+              <li class="list-group-item py-2 d-flex justify-content-between align-items-start gap-2">
+                <div>
+                  <strong>Weekly Rank Defense</strong>
+                  <div class="small text-body-secondary">
+                    Awarded at the end of each week you stay active (or have all course tests green) and hold your best Hall of Fame rank without being overtaken.
+                  </div>
+                </div>
+                <span class="badge bg-success-subtle text-success border border-success-subtle">+5 XP / week</span>
+              </li>
+            }
+          </ul>
+
+          @if (config?.requireAuthenticCompletion !== false) {
+            <div class="alert alert-info mb-3" id="xpInfoAuthenticSection">
+              <h6 class="alert-heading fw-bold mb-2">
+                <i class="bi bi-shield-check me-1" aria-hidden="true"></i>
+                When is an assignment completed authentically?
+              </h6>
+              <p class="small mb-2">
+                GUTS checks whether an exercise was solved through genuine, hands-on development rather than submitting a finished solution in one go.
+              </p>
+              <p class="small mb-2">
+                <strong>Tip:</strong> Run all tests once <strong>before you start</strong> the exercise to establish a baseline, then build your solution step by step across <strong>multiple test runs</strong> making progress with a genuine <strong>time investment</strong>.
+              </p>
+              <p class="small mb-0">
+                If a completion does not qualify as authentic, the <strong>Authentic Completion Bonus (+50 XP)</strong>, Top-10 Speed Bonus, and <strong>Authentic Chapter Bonus (+100 XP)</strong> are withheld — base <strong>+10 XP</strong> per green test and achievement badges are always awarded.
+              </p>
+            </div>
+          }
+
+          @if (config?.isBadgesEnabled !== false) {
+            <h6 class="fw-bold mb-2">🏆 Achievement Badges &amp; Bonus XP</h6>
+            <p class="small text-body-secondary mb-3">
+              Unlocking badges (test milestones, coding streaks, speed, clean sweeps, team synergy, weekly sprint top-5, and rank defense) grants a one-time XP reward ranging from <strong>+20 XP to +100 XP</strong> on top of your regular XP and counts toward Levels, Hall of Fame, Weekly Sprint, and Class Championship. Open the <strong>Badges</strong> tab to view every badge and its XP reward.
+            </p>
+          }
+
+          <h6 class="fw-bold mb-1">📈 Levels &amp; Weekly Streaks</h6>
+          <p class="small text-body-secondary mb-0">
+            Total XP advances your programming rank from <strong>Byte Novice</strong> up to <strong>Code Titan</strong>.
+            @if (config?.isWeeklyStreakEnabled !== false) {
+              Keep earning XP each week to grow your coding streak — once all available course tests are green, your streak is automatically protected.
+            }
+          </p>
+        </div>
+        <div class="modal-footer">
+          <button
+            type="button"
+            class="btn btn-primary"
+            id="closeXpInfoModalBtn"
+            (click)="closeXpInfoModal()"
+          >
+            Got it
+          </button>
+        </div>
+      </div>
+    </div>
+  </dialog>
 }

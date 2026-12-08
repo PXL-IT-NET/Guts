@@ -52,6 +52,15 @@ describe("LoginComponent", () => {
 
   it("login should navigate on success, set wrong credentials error when unauthenticated, or set server message", () => {
     authServiceSpy.login.and.returnValue(of(PostResult.success()));
+    component.ngOnInit();
+    component.login();
+    expect(routerSpy.navigate).toHaveBeenCalledWith(
+      ["/login-session-status"],
+      { queryParams: { status: "success" } },
+    );
+
+    routerSpy.navigate.calls.reset();
+    component.model.loginSessionPublicIdentifier = "";
     component.login();
     expect(routerSpy.navigate).toHaveBeenCalledWith(["/"]);
 
@@ -90,7 +99,7 @@ describe("LoginComponent", () => {
     expect(component.error).toBe("Locked out");
   });
 
-  it("cancelSession should call cancelLoginSession and navigate to /", () => {
+  it("cancelSession should call cancelLoginSession and navigate to /login-session-status?status=cancelled", () => {
     authServiceSpy.cancelLoginSession.and.returnValue(of(PostResult.success()));
 
     component.cancelSession();
@@ -98,6 +107,9 @@ describe("LoginComponent", () => {
     expect(authServiceSpy.cancelLoginSession).toHaveBeenCalledWith(
       "session-abc",
     );
-    expect(routerSpy.navigate).toHaveBeenCalledWith(["/"]);
+    expect(routerSpy.navigate).toHaveBeenCalledWith(
+      ["/login-session-status"],
+      { queryParams: { status: "cancelled" } },
+    );
   });
 });

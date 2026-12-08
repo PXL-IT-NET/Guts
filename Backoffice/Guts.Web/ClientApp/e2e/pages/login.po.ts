@@ -6,6 +6,7 @@ export class LoginPage {
   readonly emailInput: Locator;
   readonly passwordInput: Locator;
   readonly submitButton: Locator;
+  readonly cancelButton: Locator;
   readonly emailRequiredError: Locator;
   readonly passwordRequiredError: Locator;
   readonly serverErrorAlert: Locator;
@@ -16,6 +17,7 @@ export class LoginPage {
     this.emailInput = page.getByLabel("Email");
     this.passwordInput = page.getByLabel("Password");
     this.submitButton = page.getByRole("button", { name: /^Login$/i });
+    this.cancelButton = page.getByRole("button", { name: /^Cancel$/i });
     this.emailRequiredError = page.locator(".invalid-feedback", {
       hasText: "Email is required",
     });
@@ -27,6 +29,10 @@ export class LoginPage {
 
   async goto() {
     await this.page.goto("/login");
+  }
+
+  async gotoWithSession(sessionId: string) {
+    await this.page.goto(`/login?s=${encodeURIComponent(sessionId)}`);
   }
 
   async login(email?: string, password?: string) {

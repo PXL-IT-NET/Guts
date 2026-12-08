@@ -19,7 +19,7 @@ public interface IGamificationService
         int? perspectiveUserId = null,
         bool isImpersonating = false);
     Task<StudentGamificationProfileDto> EnrollStudentAsync(int userId, int courseId, EnrollStudentDto enrollDto, int? periodId = null);
-    Task<IReadOnlyList<LeaderboardEntryDto>> GetWeeklySprintLeaderboardAsync(int courseId, int currentUserId, int? periodId = null);
+    Task<IReadOnlyList<LeaderboardEntryDto>> GetWeeklySprintLeaderboardAsync(int courseId, int currentUserId, int? periodId = null, bool isLector = false);
     Task<HallOfFameLeaderboardDto> GetHallOfFameLeaderboardAsync(
         int courseId,
         int currentUserId,
@@ -37,5 +37,7 @@ public interface IGamificationService
     Task<CourseClassGroupDto> AddCourseClassGroupAsync(int courseId, string name, int? periodId = null);
     Task DeleteCourseClassGroupAsync(int courseId, int classGroupId);
     Task AwardWeeklySprintBadgesAsync(int year, int weekNumber, int? periodId = null);
+    Task<RetroactiveAuthenticityReclaimPreviewDto> PreviewRetroactiveAuthenticityReclaimAsync(int courseId, int? periodId = null);
+    Task<RetroactiveAuthenticityReclaimPreviewDto> ApplyRetroactiveAuthenticityReclaimAsync(int courseId, int? periodId = null);
     IReadOnlyList<Badge> GetBadgeMetadata();
 }

@@ -326,4 +326,83 @@ test.describe("Assignment Test Run Timeline", () => {
     await expect(studentPage.getByTestId("timeline-error")).toBeVisible();
     await expect(studentPage.getByTestId("assignment-timeline")).toHaveCount(0);
   });
+
+  test("shows diagnostic authenticity badge for teacher and high-level completion notice for student", async ({
+    teacherPage,
+    studentPage,
+  }) => {
+    await setupCourseApiMocks(teacherPage);
+    await teacherPage.route("**/api/assignments/101/foruser/202/timeline**", async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(timelineMock),
+      });
+    });
+    await teacherPage.route("**/api/assignments/101/foruser/202**", async (route) => {
+      if (route.request().url().includes("/timeline")) {
+        await route.fallback();
+        return;
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          ...latestDetailMock,
+          authenticity: {
+            isCompleted: true,
+            isAuthentic: false,
+            codeChangeRunsCount: 1,
+            progressRunsCount: 1,
+            elapsedMinutes: 2,
+            usedFallbackProgressCount: false,
+          },
+        }),
+      });
+    });
+
+    await teacherPage.goto("/courses/1/chapters/ch1/testresults?assignmentId=101&userId=202");
+    const teacherBadge = teacherPage.getByTestId("assignment-authenticity-badge");
+    await expect(teacherBadge).toBeVisible();
+    await expect(teacherBadge).toContainText("Non-Authentic Completion");
+    await expect(teacherBadge).toContainText("1 progress run, 2m");
+
+    await setupCourseApiMocks(studentPage);
+    await studentPage.route("**/api/assignments/101/foruser/202/timeline**", async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(timelineMock),
+      });
+    });
+    await studentPage.route("**/api/assignments/101/foruser/202**", async (route) => {
+      if (route.request().url().includes("/timeline")) {
+        await route.fallback();
+        return;
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          ...latestDetailMock,
+          authenticity: {
+            isCompleted: true,
+            isAuthentic: false,
+            codeChangeRunsCount: null,
+            progressRunsCount: null,
+            elapsedMinutes: null,
+            usedFallbackProgressCount: null,
+          },
+        }),
+      });
+    });
+
+    await studentPage.goto("/courses/1/chapters/ch1/testresults?assignmentId=101");
+    const studentBadge = studentPage.getByTestId("assignment-authenticity-badge");
+    await expect(studentBadge).toBeVisible();
+    await expect(studentBadge).toContainText("Completed without Authentic Completion Bonus");
+    await expect(studentBadge).not.toContainText("1 progress run");
+    await expect(studentBadge).not.toContainText("10 min");
+    await expect(studentBadge).not.toContainText("2 runs");
+  });
 });

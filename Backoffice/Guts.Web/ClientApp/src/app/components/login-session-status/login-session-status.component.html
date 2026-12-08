@@ -1,0 +1,65 @@
+<div class="container py-4">
+  <div class="row justify-content-center">
+    <div class="col-md-8 col-lg-6">
+      <div class="card shadow-sm" data-testid="login-session-status-card">
+        <div class="card-body p-4">
+          @if (isCancelled()) {
+            <h2 class="card-title h3 mb-3">
+              <i class="bi bi-x-circle text-warning me-2" aria-hidden="true"></i>
+              Login Session Cancelled
+            </h2>
+
+            <div class="alert alert-warning" role="alert" data-testid="session-cancelled-alert">
+              The login session was cancelled. Your test results will not be sent to the GUTS
+              system.
+            </div>
+
+            <p class="mb-3 text-muted">
+              You can safely close this browser tab and return to your IDE, or log in again below.
+            </p>
+
+            <div class="d-flex flex-wrap gap-2 mt-4">
+              <a
+                routerLink="/login"
+                class="btn btn-primary"
+                data-testid="back-to-login-link"
+              >
+                Back to Login
+              </a>
+              <a
+                routerLink="/home"
+                class="btn btn-outline-secondary"
+                data-testid="go-to-dashboard-link"
+              >
+                Go to GUTS Dashboard
+              </a>
+            </div>
+          } @else {
+            <h2 class="card-title h3 mb-3">
+              <i class="bi bi-check-circle text-success me-2" aria-hidden="true"></i>
+              Login Successful
+            </h2>
+
+            <div class="alert alert-success" role="alert" data-testid="session-success-alert">
+              Your login was successful and your test results will now be sent to the GUTS system.
+            </div>
+
+            <p class="mb-3 text-muted">
+              You can safely close this browser tab and return to your IDE.
+            </p>
+
+            <div class="d-flex flex-wrap gap-2 mt-4">
+              <a
+                routerLink="/home"
+                class="btn btn-outline-secondary"
+                data-testid="go-to-dashboard-link"
+              >
+                Go to GUTS Dashboard
+              </a>
+            </div>
+          }
+        </div>
+      </div>
+    </div>
+  </div>
+</div>

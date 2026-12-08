@@ -3,6 +3,15 @@ import { IAssignmentModel, ITestModel } from "./assignment.model";
 import { formatDateTime } from "../util/date.util";
 import { ISolutionFileModel, SolutionFileModel } from "./solutionfile.model";
 
+export interface IAssignmentAuthenticityModel {
+  isCompleted: boolean;
+  isAuthentic: boolean;
+  codeChangeRunsCount?: number | null;
+  progressRunsCount?: number | null;
+  elapsedMinutes?: number | null;
+  usedFallbackProgressCount?: boolean | null;
+}
+
 export interface IAssignmentDetailModel extends IAssignmentModel {
   topicCode: string;
   courseName: string;
@@ -12,6 +21,7 @@ export interface IAssignmentDetailModel extends IAssignmentModel {
   lastRun: any;
   numberOfRuns: number;
   solutionFiles: ISolutionFileModel[];
+  authenticity?: IAssignmentAuthenticityModel | null;
 }
 
 export class AssignmentDetailModel implements IAssignmentDetailModel {
@@ -27,6 +37,7 @@ export class AssignmentDetailModel implements IAssignmentDetailModel {
   public lastRun = "";
   public numberOfRuns = 0;
   public solutionFiles: SolutionFileModel[] = [];
+  public authenticity: IAssignmentAuthenticityModel | null = null;
 
   constructor(source?: IAssignmentDetailModel) {
     if (source) {
@@ -42,6 +53,7 @@ export class AssignmentDetailModel implements IAssignmentDetailModel {
       this.solutionFiles = source.solutionFiles.map(
         (file) => new SolutionFileModel(file),
       );
+      this.authenticity = source.authenticity ?? null;
 
       if (source.firstRun) {
         this.firstRun = formatDateTime(source.firstRun);

@@ -38,6 +38,38 @@
   </output>
   }
 
+  @if (showAuthenticityBadge && model.authenticity; as auth) {
+  <div
+    class="alert py-2 px-3 mb-2 d-flex flex-wrap align-items-center justify-content-between gap-2"
+    [class.alert-success]="auth.isAuthentic"
+    [class.alert-warning]="!auth.isAuthentic"
+    data-testid="assignment-authenticity-badge">
+    @if (hasAuthenticityDiagnostics) {
+      <div>
+        @if (auth.isAuthentic) {
+          <strong>✅ Authentic Completion</strong>
+        } @else {
+          <strong>⚠️ Non-Authentic Completion</strong>
+        }
+        <span class="ms-2 small">
+          ({{ authenticityMetricLabel }}, {{ auth.elapsedMinutes ?? 0 }}m)
+        </span>
+      </div>
+    } @else {
+      <div>
+        @if (auth.isAuthentic) {
+          <strong>✅ Authentic Completion Bonus earned</strong>
+        } @else {
+          <strong>ℹ️ Completed without Authentic Completion Bonus</strong>
+          <span class="d-block small text-body-secondary">
+            Tip: run all tests before starting an exercise, then build your solution iteratively across multiple test runs with time investment to earn completion bonuses.
+          </span>
+        }
+      </div>
+    }
+  </div>
+  }
+
   @if (model.solutionFiles.length > 0) {
   <div class="mb-2 row">
     <div class="col-12">

@@ -27,6 +27,11 @@ public class AddGamificationMigrationTests
         public void ApplyUp(MigrationBuilder builder) => Up(builder);
     }
 
+    private class TestAddAuthenticCompletionTracking : AddAuthenticCompletionTracking
+    {
+        public void ApplyUp(MigrationBuilder builder) => Up(builder);
+    }
+
     private SqliteConnection _connection;
 
     [SetUp]
@@ -161,6 +166,14 @@ public class AddGamificationMigrationTests
             {
                 await migrateContext.Database.ExecuteSqlRawAsync(command.CommandText);
             }
+
+            var builder3 = new MigrationBuilder(migrateContext.Database.ProviderName);
+            var migration3 = new TestAddAuthenticCompletionTracking();
+            migration3.ApplyUp(builder3);
+            foreach (var command in sqlGenerator.Generate(builder3.Operations))
+            {
+                await migrateContext.Database.ExecuteSqlRawAsync(command.CommandText);
+            }
         }
 
         // 5. Verify results after migration
@@ -236,6 +249,7 @@ public class AddGamificationMigrationTests
         Assert.That(configs.All(c => c.IsClassCompetitionEnabled), Is.True);
         Assert.That(configs.All(c => c.IsTeamSynergyEnabled), Is.True);
         Assert.That(configs.All(c => c.IsBadgesEnabled), Is.True);
+        Assert.That(configs.All(c => c.RequireAuthenticCompletion), Is.True);
     }
 
     [Test]

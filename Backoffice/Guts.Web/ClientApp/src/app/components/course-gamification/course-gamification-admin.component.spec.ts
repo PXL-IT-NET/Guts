@@ -8,6 +8,7 @@ import { GetResult, CreateResult, PostResult } from "../../util/result";
 import {
   ICourseGamificationConfigModel,
   ICourseClassGroupModel,
+  IRetroactiveAuthenticityReclaimPreviewModel,
 } from "../../viewmodels/gamification.model";
 
 describe("CourseGamificationAdminComponent", () => {
@@ -24,6 +25,7 @@ describe("CourseGamificationAdminComponent", () => {
     isClassCompetitionEnabled: true,
     isTeamSynergyEnabled: true,
     isBadgesEnabled: true,
+    requireAuthenticCompletion: true,
   };
 
   const mockClasses: ICourseClassGroupModel[] = [
@@ -34,7 +36,15 @@ describe("CourseGamificationAdminComponent", () => {
   beforeEach(() => {
     gamificationServiceSpy = jasmine.createSpyObj<GamificationService>(
       "GamificationService",
-      ["getConfig", "updateConfig", "getClasses", "addClass", "deleteClass"],
+      [
+        "getConfig",
+        "updateConfig",
+        "getClasses",
+        "addClass",
+        "deleteClass",
+        "previewAuthenticityReclaim",
+        "applyAuthenticityReclaim",
+      ],
     );
     toastrSpy = jasmine.createSpyObj<ToastrService>("ToastrService", ["success", "error"]);
 
@@ -146,5 +156,102 @@ describe("CourseGamificationAdminComponent", () => {
 
     // With OnPush + signals, the switch element is immediately rendered
     expect(asyncFixture.nativeElement.querySelector("#cfgGamification")).not.toBeNull();
+    expect(asyncFixture.nativeElement.querySelector("#cfgRequireAuthenticCompletion")).not.toBeNull();
+  });
+
+  it("should preview and apply retroactive authenticity XP reclaim", () => {
+    const previewData = {
+      affectedStudentsCount: 1,
+      affectedAssignmentsCount: 2,
+      affectedChaptersCount: 1,
+      totalXpToReclaim: 200,
+      applied: false,
+      studentImpacts: [
+        {
+          userId: 5,
+          displayName: "PixelMage",
+          affectedAssignmentsCount: 2,
+          affectedChaptersCount: 1,
+          xpToReclaim: 200,
+        },
+      ],
+    };
+    gamificationServiceSpy.previewAuthenticityReclaim.and.returnValue(
+      of(GetResult.success(previewData)),
+    );
+    gamificationServiceSpy.applyAuthenticityReclaim.and.returnValue(
+      of(GetResult.success({ ...previewData, applied: true })),
+    );
+    spyOn(component.reclaimApplied, "emit");
+
+    component.previewAuthenticityReclaim();
+    fixture.detectChanges();
+
+    expect(component.reclaimPreview()?.totalXpToReclaim).toBe(200);
+
+    component.applyAuthenticityReclaim();
+    fixture.detectChanges();
+
+    expect(gamificationServiceSpy.applyAuthenticityReclaim).toHaveBeenCalledWith(10, 1);
+    expect(component.reclaimPreview()?.applied).toBeTrue();
+    expect(component.reclaimApplied.emit).toHaveBeenCalled();
+    expect(toastrSpy.success).toHaveBeenCalled();
+  });
+
+  it("should enter reclaimLoading state during preview and apply requests and reset afterward", () => {
+    const previewSubject = new Subject<GetResult<IRetroactiveAuthenticityReclaimPreviewModel>>();
+    const applySubject = new Subject<GetResult<IRetroactiveAuthenticityReclaimPreviewModel>>();
+    gamificationServiceSpy.previewAuthenticityReclaim.and.returnValue(previewSubject);
+    gamificationServiceSpy.applyAuthenticityReclaim.and.returnValue(applySubject);
+
+    const previewData: IRetroactiveAuthenticityReclaimPreviewModel = {
+      affectedStudentsCount: 1,
+      affectedAssignmentsCount: 2,
+      affectedChaptersCount: 0,
+      totalXpToReclaim: 100,
+      applied: false,
+      studentImpacts: [],
+    };
+
+    component.previewAuthenticityReclaim();
+    fixture.detectChanges();
+
+    expect(component.reclaimAction()).toBe("preview");
+    expect(component.reclaimLoading()).toBeTrue();
+    expect(fixture.nativeElement.querySelector("#previewAuthenticityReclaimBtn").disabled).toBeTrue();
+    expect(fixture.nativeElement.querySelector("#previewAuthenticityReclaimBtn").textContent).toContain(
+      "Scanning...",
+    );
+    expect(fixture.nativeElement.querySelector("#reclaimLoadingIndicator").textContent).toContain(
+      "Scanning student completions...",
+    );
+
+    previewSubject.next(GetResult.success(previewData));
+    previewSubject.complete();
+    fixture.detectChanges();
+
+    expect(component.reclaimAction()).toBeNull();
+    expect(component.reclaimLoading()).toBeFalse();
+    expect(fixture.nativeElement.querySelector("#reclaimLoadingIndicator")).toBeNull();
+
+    component.applyAuthenticityReclaim();
+    fixture.detectChanges();
+
+    expect(component.reclaimAction()).toBe("apply");
+    expect(component.reclaimLoading()).toBeTrue();
+    expect(fixture.nativeElement.querySelector("#applyAuthenticityReclaimBtn").disabled).toBeTrue();
+    expect(fixture.nativeElement.querySelector("#applyAuthenticityReclaimBtn").textContent).toContain(
+      "Applying...",
+    );
+    expect(fixture.nativeElement.querySelector("#reclaimLoadingIndicator").textContent).toContain(
+      "Applying retroactive XP adjustments...",
+    );
+
+    applySubject.next(GetResult.success({ ...previewData, applied: true }));
+    applySubject.complete();
+    fixture.detectChanges();
+
+    expect(component.reclaimAction()).toBeNull();
+    expect(component.reclaimLoading()).toBeFalse();
   });
 });

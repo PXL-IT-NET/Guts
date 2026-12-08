@@ -19,6 +19,7 @@ public class CourseGamificationConfigTests
         Assert.That(config.IsClassCompetitionEnabled, Is.True);
         Assert.That(config.IsTeamSynergyEnabled, Is.True);
         Assert.That(config.IsBadgesEnabled, Is.True);
+        Assert.That(config.RequireAuthenticCompletion, Is.True);
     }
 
     [TestCase(0)]
@@ -39,7 +40,8 @@ public class CourseGamificationConfigTests
             isLeaderboardEnabled: true,
             isClassCompetitionEnabled: false,
             isTeamSynergyEnabled: true,
-            isBadgesEnabled: false);
+            isBadgesEnabled: false,
+            requireAuthenticCompletion: false);
 
         Assert.That(config.IsGamificationEnabled, Is.True);
         Assert.That(config.IsWeeklyStreakEnabled, Is.False);
@@ -47,6 +49,7 @@ public class CourseGamificationConfigTests
         Assert.That(config.IsClassCompetitionEnabled, Is.False);
         Assert.That(config.IsTeamSynergyEnabled, Is.True);
         Assert.That(config.IsBadgesEnabled, Is.False);
+        Assert.That(config.RequireAuthenticCompletion, Is.False);
     }
 
     [Test]

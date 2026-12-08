@@ -119,5 +119,75 @@ test.describe("Login Flow", () => {
     await page.locator("[data-testid='verify-lector-login-link']").click();
     await expect(page).toHaveURL(/.*\/login/);
   });
+
+  test("should redirect IDE session login to confirmation page and navigate to dashboard", async ({
+    page,
+  }) => {
+    let capturedSessionId: string | undefined;
+    await page.route("**/api/auth/token", async (route) => {
+      const body = route.request().postDataJSON() as {
+        loginSessionPublicIdentifier?: string;
+      };
+      capturedSessionId = body?.loginSessionPublicIdentifier;
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ token: "mock-jwt-token" }),
+      });
+    });
+
+    await page.route("**/api/users/current/profile", async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          id: 202,
+          email: "student@pxl.be",
+          firstName: "Student",
+          lastName: "Guts",
+          roles: ["Student"],
+        }),
+      });
+    });
+
+    await loginPage.gotoWithSession("ide-session-123");
+    await loginPage.login("student@pxl.be", "CorrectPassword123!");
+
+    await expect(page).toHaveURL(/.*\/login-session-status\?status=success/);
+    expect(capturedSessionId).toBe("ide-session-123");
+    await expect(
+      page.getByRole("heading", { name: "Login Successful" }),
+    ).toBeVisible();
+    await expect(
+      page.locator("[data-testid='session-success-alert']"),
+    ).toContainText("test results will now be sent to the GUTS system");
+
+    await page.locator("[data-testid='go-to-dashboard-link']").click();
+    await expect(page).toHaveURL(/.*\/home/);
+  });
+
+  test("should cancel IDE session login and redirect to cancellation status page", async ({
+    page,
+  }) => {
+    let cancelled = false;
+    await page.route("**/api/auth/loginsession/ide-session-456/cancel", async (route) => {
+      cancelled = true;
+      await route.fulfill({ status: 200, body: "{}" });
+    });
+
+    await loginPage.gotoWithSession("ide-session-456");
+    await loginPage.cancelButton.click();
+
+    await expect.poll(() => cancelled).toBe(true);
+    await expect(page).toHaveURL(/.*\/login-session-status\?status=cancelled/);
+    await expect(
+      page.getByRole("heading", { name: "Login Session Cancelled" }),
+    ).toBeVisible();
+    await expect(
+      page.locator("[data-testid='session-cancelled-alert']"),
+    ).toContainText("test results will not be sent");
+    await expect(page.locator("[data-testid='back-to-login-link']")).toBeVisible();
+    await expect(page.locator("[data-testid='go-to-dashboard-link']")).toBeVisible();
+  });
 });
 

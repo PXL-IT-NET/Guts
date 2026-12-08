@@ -66,15 +66,23 @@ export class LoginComponent implements OnInit {
       this.authenticationService
         .cancelLoginSession(this.model.loginSessionPublicIdentifier)
         .pipe(takeUntilDestroyed(this.destroyRef))
-        .subscribe((result) => {
-          void this.router.navigate(["/"]);
+        .subscribe(() => {
+          void this.router.navigate(["/login-session-status"], {
+            queryParams: { status: "cancelled" },
+          });
         });
     }
   }
 
   private handleLoginResult(result: LoginResult) {
     if (result.success) {
-      void this.router.navigate(["/"]);
+      if (this.model.loginSessionPublicIdentifier?.trim()) {
+        void this.router.navigate(["/login-session-status"], {
+          queryParams: { status: "success" },
+        });
+      } else {
+        void this.router.navigate(["/"]);
+      }
     } else if (result.requiresLectorVerification) {
       void this.router.navigate(["/lector-verification-sent"], {
         state: {

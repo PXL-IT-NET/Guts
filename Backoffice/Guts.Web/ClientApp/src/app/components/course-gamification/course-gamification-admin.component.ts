@@ -7,13 +7,16 @@ import {
   OnChanges,
   SimpleChanges,
   ChangeDetectionStrategy,
+  computed,
   signal,
 } from "@angular/core";
+import { finalize } from "rxjs";
 import { GamificationService } from "../../services/gamification.service";
 import { ToastrService } from "ngx-toastr";
 import {
   ICourseGamificationConfigModel,
   ICourseClassGroupModel,
+  IRetroactiveAuthenticityReclaimPreviewModel,
 } from "../../viewmodels/gamification.model";
 
 @Component({
@@ -28,6 +31,11 @@ export class CourseGamificationAdminComponent implements OnInit, OnChanges {
 
   @Output() public classesChanged = new EventEmitter<void>();
   @Output() public configChanged = new EventEmitter<ICourseGamificationConfigModel>();
+  @Output() public reclaimApplied = new EventEmitter<void>();
+
+  public readonly reclaimPreview = signal<IRetroactiveAuthenticityReclaimPreviewModel | null>(null);
+  public readonly reclaimAction = signal<"preview" | "apply" | null>(null);
+  public readonly reclaimLoading = computed(() => this.reclaimAction() !== null);
 
   private readonly _config = signal<ICourseGamificationConfigModel | null>(null);
   public get config(): ICourseGamificationConfigModel | null {
@@ -133,6 +141,47 @@ export class CourseGamificationAdminComponent implements OnInit, OnChanges {
         this.toastr.error(res.message || "Failed to delete class.", "Error");
       }
     });
+  }
+
+  public previewAuthenticityReclaim(): void {
+    if (this.courseId <= 0 || this.reclaimLoading()) return;
+    this.reclaimAction.set("preview");
+    this.gamificationService
+      .previewAuthenticityReclaim(this.courseId, this.periodId)
+      .pipe(finalize(() => this.reclaimAction.set(null)))
+      .subscribe((res) => {
+        if (res.success && res.value) {
+          this.reclaimPreview.set(res.value);
+        } else {
+          this.toastr.error(
+            res.message || "Failed to preview authentic completion audit.",
+            "Error",
+          );
+        }
+      });
+  }
+
+  public applyAuthenticityReclaim(): void {
+    if (this.courseId <= 0 || this.reclaimLoading()) return;
+    this.reclaimAction.set("apply");
+    this.gamificationService
+      .applyAuthenticityReclaim(this.courseId, this.periodId)
+      .pipe(finalize(() => this.reclaimAction.set(null)))
+      .subscribe((res) => {
+        if (res.success && res.value) {
+          this.reclaimPreview.set(res.value);
+          this.toastr.success(
+            `Reclaimed ${res.value.totalXpToReclaim} XP across ${res.value.affectedStudentsCount} student(s).`,
+            "XP Adjusted",
+          );
+          this.reclaimApplied.emit();
+        } else {
+          this.toastr.error(
+            res.message || "Failed to apply retroactive XP adjustment.",
+            "Error",
+          );
+        }
+      });
   }
 }
 

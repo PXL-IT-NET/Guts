@@ -4,7 +4,10 @@ import { Subject, of, throwError } from "rxjs";
 import { AssignmentService } from "../../services/assignment.service";
 import { createActivatedRouteProvider } from "../../testing/test-helpers";
 import { GetResult } from "../../util/result";
-import { IAssignmentDetailModel } from "../../viewmodels/assignmentdetail.model";
+import {
+  AssignmentDetailModel,
+  IAssignmentDetailModel,
+} from "../../viewmodels/assignmentdetail.model";
 import { IAssignmentTimelineModel } from "../../viewmodels/assignment-timeline.model";
 import { AssignmentDetailComponent } from "./assignmentdetail.component";
 
@@ -280,5 +283,52 @@ describe("AssignmentDetailComponent", () => {
     component.ngOnChanges({});
 
     expect(assignmentServiceSpy.getAssignmentDetail).not.toHaveBeenCalled();
+  });
+
+  it("should expose authenticity diagnostics only when diagnostic metrics are populated", () => {
+    component.model = new AssignmentDetailModel(
+      createDetail({
+        authenticity: {
+          isCompleted: true,
+          isAuthentic: false,
+          codeChangeRunsCount: null,
+          progressRunsCount: null,
+          elapsedMinutes: null,
+          usedFallbackProgressCount: null,
+        },
+      }),
+    );
+    expect(component.showAuthenticityBadge).toBeTrue();
+    expect(component.model.authenticity?.isAuthentic).toBeFalse();
+    expect(component.hasAuthenticityDiagnostics).toBeFalse();
+
+    component.model = new AssignmentDetailModel(
+      createDetail({
+        authenticity: {
+          isCompleted: true,
+          isAuthentic: false,
+          codeChangeRunsCount: 1,
+          progressRunsCount: 1,
+          elapsedMinutes: 2,
+          usedFallbackProgressCount: false,
+        },
+      }),
+    );
+    expect(component.hasAuthenticityDiagnostics).toBeTrue();
+    expect(component.authenticityMetricLabel).toBe("1 progress run");
+
+    component.model = new AssignmentDetailModel(
+      createDetail({
+        authenticity: {
+          isCompleted: true,
+          isAuthentic: true,
+          codeChangeRunsCount: 2,
+          progressRunsCount: 2,
+          elapsedMinutes: 12,
+          usedFallbackProgressCount: false,
+        },
+      }),
+    );
+    expect(component.authenticityMetricLabel).toBe("2 progress runs");
   });
 });

@@ -207,6 +207,11 @@ namespace Guts.Infrastructure.Migrations
                     b.Property<bool>("IsWeeklyStreakEnabled")
                         .HasColumnType("bit");
 
+                    b.Property<bool>("RequireAuthenticCompletion")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(true);
+
                     b.HasKey("Id");
 
                     b.HasIndex("CourseId")
@@ -299,8 +304,19 @@ namespace Guts.Infrastructure.Migrations
                     b.Property<DateTime?>("LastLeaderboardVisitDate")
                         .HasColumnType("datetime2");
 
+                    b.Property<int?>("LastRetroactiveXpAdjustmentAmount")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("LastRetroactiveXpAdjustmentDate")
+                        .HasColumnType("datetime2");
+
                     b.Property<DateTime?>("LastXpEarnedAt")
                         .HasColumnType("datetime2");
+
+                    b.Property<int>("NonAuthenticCompletionsCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(0);
 
                     b.Property<int>("PeriodId")
                         .HasColumnType("int");

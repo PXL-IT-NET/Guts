@@ -47,6 +47,15 @@
                     @if (entry.isCurrentUser) {
                       <span class="badge bg-primary ms-1">You</span>
                     }
+                    @if (isTeacher && entry.nonAuthenticCompletionsCount && entry.nonAuthenticCompletionsCount > 0) {
+                      <span
+                        class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle ms-1"
+                        data-testid="sprint-non-authentic-badge"
+                        [title]="entry.nonAuthenticCompletionsCount + ' assignment(s) completed without meeting authentic completion criteria'"
+                      >
+                        ⚠️ {{ entry.nonAuthenticCompletionsCount }} non-authentic
+                      </span>
+                    }
                     <div class="text-body-secondary small">Level {{ entry.level }}</div>
                   </div>
                 </div>

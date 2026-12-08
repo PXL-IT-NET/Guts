@@ -196,7 +196,7 @@ public class GamificationControllerTests
         {
             new() { Rank = 1, UserId = perspectiveUserId, Score = 100, IsCurrentUser = true }
         };
-        _gamificationServiceMock.Setup(s => s.GetWeeklySprintLeaderboardAsync(CourseId, perspectiveUserId, PeriodId))
+        _gamificationServiceMock.Setup(s => s.GetWeeklySprintLeaderboardAsync(CourseId, perspectiveUserId, PeriodId, true))
             .ReturnsAsync(leaderboard);
 
         var actionResult = await _controller.GetWeeklySprint(CourseId, PeriodId, perspectiveUserId);
@@ -422,5 +422,50 @@ public class GamificationControllerTests
         Assert.That(result, Is.Not.Null);
         _mailSenderMock.Verify(m => m.SendStreakReminderEmailAsync(
             It.IsAny<User>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<string>(), It.IsAny<IReadOnlyList<StreakReminderAssignmentDto>>()), Times.Never);
+    }
+
+    [Test]
+    public async Task GetWeeklySprint_ForLector_ShouldPassIsLectorTrueToService()
+    {
+        _controller.ControllerContext = new ControllerContextBuilder()
+            .WithUser(UserId.ToString())
+            .WithRole(Role.Constants.Lector)
+            .Build();
+
+        var leaderboard = new List<LeaderboardEntryDto>
+        {
+            new() { Rank = 1, UserId = 5, Score = 100, NonAuthenticCompletionsCount = 2 }
+        };
+        _gamificationServiceMock
+            .Setup(s => s.GetWeeklySprintLeaderboardAsync(CourseId, UserId, PeriodId, true))
+            .ReturnsAsync(leaderboard);
+
+        var okResult = await _controller.GetWeeklySprint(CourseId, PeriodId) as OkObjectResult;
+
+        Assert.That(okResult, Is.Not.Null);
+        Assert.That(okResult.Value, Is.EqualTo(leaderboard));
+    }
+
+    [Test]
+    public async Task PreviewAndApplyRetroactiveAuthenticityReclaim_ShouldDelegateToServiceAndBeRestrictedToLectors()
+    {
+        var previewDto = new RetroactiveAuthenticityReclaimPreviewDto
+        {
+            AffectedStudentsCount = 1,
+            AffectedAssignmentsCount = 2,
+            TotalXpToReclaim = 50
+        };
+        _gamificationServiceMock
+            .Setup(s => s.PreviewRetroactiveAuthenticityReclaimAsync(CourseId, PeriodId))
+            .ReturnsAsync(previewDto);
+        _gamificationServiceMock
+            .Setup(s => s.ApplyRetroactiveAuthenticityReclaimAsync(CourseId, PeriodId))
+            .ReturnsAsync(previewDto);
+
+        var previewResult = await _controller.PreviewRetroactiveAuthenticityReclaim(CourseId, PeriodId) as OkObjectResult;
+        var applyResult = await _controller.ApplyRetroactiveAuthenticityReclaim(CourseId, PeriodId) as OkObjectResult;
+
+        Assert.That(previewResult?.Value, Is.EqualTo(previewDto));
+        Assert.That(applyResult?.Value, Is.EqualTo(previewDto));
     }
 }

@@ -16,4 +16,15 @@ public class AssignmentDetailModel
     public DateTime? LastRun { get; set; }
     public int NumberOfRuns { get; set; }
     public IList<SolutionFileOutputModel> SolutionFiles { get; set; }
+    public AssignmentAuthenticityModel Authenticity { get; set; }
+}
+
+public class AssignmentAuthenticityModel
+{
+    public bool IsCompleted { get; set; }
+    public bool IsAuthentic { get; set; }
+    public int? CodeChangeRunsCount { get; set; }
+    public int? ProgressRunsCount { get; set; }
+    public int? ElapsedMinutes { get; set; }
+    public bool? UsedFallbackProgressCount { get; set; }
 }

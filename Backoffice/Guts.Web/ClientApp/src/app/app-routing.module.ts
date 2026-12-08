@@ -8,6 +8,13 @@ const routes: Routes = [
   { path: "", redirectTo: "home", pathMatch: "full" },
   { path: "login", component: c.LoginComponent },
   {
+    path: "login-session-status",
+    loadComponent: () =>
+      import("./components/login-session-status/login-session-status.component").then(
+        (m) => m.LoginSessionStatusComponent,
+      ),
+  },
+  {
     path: "lector-verification-sent",
     loadComponent: () =>
       import(

@@ -8,6 +8,8 @@ import {
   IClassGroupLeaderboardEntryModel,
   ICourseClassGroupModel,
   IBadgeModel,
+  IRetroactiveXpAdjustmentModel,
+  IRetroactiveAuthenticityReclaimPreviewModel,
 } from "../../src/app/viewmodels/gamification.model";
 
 export const mockGamificationConfigEnabled: ICourseGamificationConfigModel = {
@@ -18,6 +20,7 @@ export const mockGamificationConfigEnabled: ICourseGamificationConfigModel = {
   isClassCompetitionEnabled: true,
   isTeamSynergyEnabled: true,
   isBadgesEnabled: true,
+  requireAuthenticCompletion: true,
 };
 
 export const mockGamificationConfigDisabled: ICourseGamificationConfigModel = {
@@ -28,6 +31,7 @@ export const mockGamificationConfigDisabled: ICourseGamificationConfigModel = {
   isClassCompetitionEnabled: true,
   isTeamSynergyEnabled: true,
   isBadgesEnabled: true,
+  requireAuthenticCompletion: true,
 };
 
 export const mockClassGroups: ICourseClassGroupModel[] = [
@@ -271,6 +275,7 @@ export const mockHallOfFameTeacherView: IHallOfFameLeaderboardModel = {
       tier: 8,
       tierName: "Obsidian",
       tierIcon: "🌋",
+      nonAuthenticCompletionsCount: 2,
     },
   ],
   studentOptions: [
@@ -349,6 +354,9 @@ export interface SetupGamificationOptions {
   enabled?: boolean;
   isTeacher?: boolean;
   isClassCompetitionEnabled?: boolean;
+  requireAuthenticCompletion?: boolean;
+  retroactiveXpAdjustment?: IRetroactiveXpAdjustmentModel | null;
+  reclaimPreview?: IRetroactiveAuthenticityReclaimPreviewModel;
   classGroups?: ICourseClassGroupModel[];
 }
 
@@ -398,7 +406,11 @@ async function handleGamificationClassesRoute(
   });
 }
 
-async function handleGamificationProfileRoute(route: Route, url: string): Promise<void> {
+async function handleGamificationProfileRoute(
+  route: Route,
+  url: string,
+  retroactiveXpAdjustment?: IRetroactiveXpAdjustmentModel | null,
+): Promise<void> {
   if (url.includes("perspectiveUserId=303")) {
     await route.fulfill({
       status: 200,
@@ -410,7 +422,10 @@ async function handleGamificationProfileRoute(route: Route, url: string): Promis
   await route.fulfill({
     status: 200,
     contentType: "application/json",
-    body: JSON.stringify(mockStudentGamificationProfile),
+    body: JSON.stringify({
+      ...mockStudentGamificationProfile,
+      retroactiveXpAdjustment: retroactiveXpAdjustment ?? null,
+    }),
   });
 }
 
@@ -437,10 +452,16 @@ async function handleGamificationLeaderboardRoute(
   }
 
   if (url.includes("/gamification/leaderboard/weekly")) {
+    const entries = isTeacher
+      ? mockWeeklySprintEntries.map((entry, idx) => ({
+          ...entry,
+          nonAuthenticCompletionsCount: idx === 0 ? 2 : 0,
+        }))
+      : mockWeeklySprintEntries;
     await route.fulfill({
       status: 200,
       contentType: "application/json",
-      body: JSON.stringify(mockWeeklySprintEntries),
+      body: JSON.stringify(entries),
     });
     return;
   }
@@ -478,8 +499,26 @@ export async function setupGamificationApiMocks(
     ...baseConfig,
     isClassCompetitionEnabled:
       options.isClassCompetitionEnabled ?? baseConfig.isClassCompetitionEnabled,
+    requireAuthenticCompletion:
+      options.requireAuthenticCompletion ?? baseConfig.requireAuthenticCompletion,
   };
   const classGroups = options.classGroups ?? mockClassGroups;
+  const defaultReclaimPreview: IRetroactiveAuthenticityReclaimPreviewModel = options.reclaimPreview ?? {
+    affectedStudentsCount: 1,
+    affectedAssignmentsCount: 2,
+    affectedChaptersCount: 1,
+    totalXpToReclaim: 150,
+    applied: false,
+    studentImpacts: [
+      {
+        userId: 105,
+        displayName: "AliceDev",
+        affectedAssignmentsCount: 2,
+        affectedChaptersCount: 1,
+        xpToReclaim: 150,
+      },
+    ],
+  };
 
   await page.route("**/api/periods", async (route) => {
     await route.fulfill({
@@ -522,8 +561,26 @@ export async function setupGamificationApiMocks(
       return;
     }
 
+    if (url.includes("/gamification/authenticity/reclaim-preview")) {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(defaultReclaimPreview),
+      });
+      return;
+    }
+
+    if (url.includes("/gamification/authenticity/reclaim")) {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ ...defaultReclaimPreview, applied: true }),
+      });
+      return;
+    }
+
     if (url.includes("/gamification/profile")) {
-      await handleGamificationProfileRoute(route, url);
+      await handleGamificationProfileRoute(route, url, options.retroactiveXpAdjustment);
       return;
     }
 

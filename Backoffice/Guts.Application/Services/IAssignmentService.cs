@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Threading.Tasks;
 using Guts.Application.Dtos;
 using Guts.Domain.AssignmentAggregate;
+using Guts.Domain.GamificationAggregate;
 
 namespace Guts.Application.Services;
 
@@ -30,4 +31,16 @@ public interface IAssignmentService
 
     Task<AssignmentTimelineDto> GetTimelineForUserAsync(int assignmentId, int userId, int totalTestsCount, DateTime? dateUtc);
     Task<AssignmentTimelineDto> GetTimelineForTeamAsync(int assignmentId, int teamId, int totalTestsCount, DateTime? dateUtc);
+
+    Task<AssignmentAuthenticityAssessment> EvaluateAuthenticityForUserAsync(
+        int assignmentId,
+        int userId,
+        IReadOnlySet<int> assignmentTestIds,
+        DateTime? dateUtc);
+
+    Task<AssignmentAuthenticityAssessment> EvaluateAuthenticityForTeamAsync(
+        int assignmentId,
+        int teamId,
+        IReadOnlySet<int> assignmentTestIds,
+        DateTime? dateUtc);
 }

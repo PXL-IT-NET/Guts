@@ -612,4 +612,45 @@ public class AssignmentServiceTests
         var emptyTimeline = await _service.GetTimelineForTeamAsync(assignmentId, teamId, 1, t1);
         Assert.That(emptyTimeline.Runs, Is.Empty);
     }
+
+    [Test]
+    public async Task EvaluateAuthenticityForUserAsync_And_TeamAsync_ShouldEvaluatePolicy()
+    {
+        var assignmentId = _random.NextPositive();
+        var userId = _random.NextPositive();
+        var teamId = _random.NextPositive();
+        var t1 = new DateTime(2026, 11, 20, 10, 0, 0, DateTimeKind.Utc);
+        var testIds = new HashSet<int> { 10, 11 };
+
+        _testRunRepositoryMock
+            .Setup(r => r.GetUserTestRunSnapshotsForAssignmentAsync(assignmentId, userId, null, default))
+            .ReturnsAsync([
+                new TestRunSnapshot(1, userId, t1, [new TestResultSnapshot(10, false), new TestResultSnapshot(11, false)]),
+                new TestRunSnapshot(2, userId, t1.AddMinutes(5), [new TestResultSnapshot(10, true), new TestResultSnapshot(11, false)]),
+                new TestRunSnapshot(3, userId, t1.AddMinutes(11), [new TestResultSnapshot(10, true), new TestResultSnapshot(11, true)])
+            ]);
+        _solutionFileRepositoryMock
+            .Setup(r => r.GetModifyDateTimesForUserAsync(assignmentId, userId, null, default))
+            .ReturnsAsync([t1, t1.AddMinutes(5), t1.AddMinutes(11)]);
+
+        var userAssessment = await _service.EvaluateAuthenticityForUserAsync(assignmentId, userId, testIds, null);
+        Assert.That(userAssessment.IsCompleted, Is.True);
+        Assert.That(userAssessment.IsAuthentic, Is.True);
+        Assert.That(userAssessment.CodeChangeRunsCount, Is.EqualTo(2));
+        Assert.That(userAssessment.ProgressRunsCount, Is.EqualTo(2));
+
+        _testRunRepositoryMock
+            .Setup(r => r.GetTeamTestRunSnapshotsForAssignmentAsync(assignmentId, teamId, null, default))
+            .ReturnsAsync([
+                new TestRunSnapshot(1, userId, t1, [new TestResultSnapshot(10, true), new TestResultSnapshot(11, true)])
+            ]);
+        _solutionFileRepositoryMock
+            .Setup(r => r.GetModifyDateTimesForTeamAsync(assignmentId, teamId, null, default))
+            .ReturnsAsync([]);
+
+        var teamAssessment = await _service.EvaluateAuthenticityForTeamAsync(assignmentId, teamId, testIds, null);
+        Assert.That(teamAssessment.IsCompleted, Is.True);
+        Assert.That(teamAssessment.IsAuthentic, Is.False);
+        Assert.That(teamAssessment.UsedFallbackProgressCount, Is.True);
+    }
 }

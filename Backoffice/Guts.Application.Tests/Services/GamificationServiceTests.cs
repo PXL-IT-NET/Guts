@@ -38,6 +38,7 @@ public class GamificationServiceTests
     private Mock<IPeriodRepository> _periodRepositoryMock;
     private Mock<IStudentCourseProfileFactory> _studentCourseProfileFactoryMock;
     private Mock<ICourseClassGroupFactory> _courseClassGroupFactoryMock;
+    private Mock<IAssignmentAuthenticityService> _authenticityServiceMock;
     private Mock<ILogger<GamificationService>> _loggerMock;
 
     private Mock<IPeriod> _periodMock;
@@ -54,6 +55,25 @@ public class GamificationServiceTests
         _periodRepositoryMock = new Mock<IPeriodRepository>();
         _studentCourseProfileFactoryMock = new Mock<IStudentCourseProfileFactory>();
         _courseClassGroupFactoryMock = new Mock<ICourseClassGroupFactory>();
+        _authenticityServiceMock = new Mock<IAssignmentAuthenticityService>();
+        _authenticityServiceMock
+            .Setup(s => s.EvaluateForAssignmentCompletionAsync(
+                It.IsAny<Assignment>(),
+                It.IsAny<int>(),
+                It.IsAny<IReadOnlySet<int>>(),
+                It.IsAny<DateTime?>()))
+            .ReturnsAsync(new AssignmentAuthenticityAssessment(
+                IsCompleted: true,
+                IsAuthentic: true,
+                CodeChangeRunsCount: 2,
+                ProgressRunsCount: 2,
+                ElapsedTime: TimeSpan.FromMinutes(10),
+                FirstActivityUtc: DateTime.UtcNow.AddMinutes(-10),
+                FirstCompletionUtc: DateTime.UtcNow,
+                UsedFallbackProgressCount: false));
+        _authenticityServiceMock
+            .Setup(s => s.GetCourseTopicsWithAssignmentsAndTestsAsync(It.IsAny<int>(), It.IsAny<int>()))
+            .ReturnsAsync([]);
         _loggerMock = new Mock<ILogger<GamificationService>>();
         _loggerMock.Setup(l => l.IsEnabled(It.IsAny<LogLevel>())).Returns(true);
 
@@ -71,6 +91,7 @@ public class GamificationServiceTests
             _periodRepositoryMock.Object,
             _studentCourseProfileFactoryMock.Object,
             _courseClassGroupFactoryMock.Object,
+            _authenticityServiceMock.Object,
             _loggerMock.Object);
     }
 
@@ -678,7 +699,7 @@ public class GamificationServiceTests
         Assert.That(result.RecentGains.PreviousVisitDate, Is.EqualTo(previousVisit));
         Assert.That(result.RecentGains.TotalXpGained, Is.EqualTo(70)); // 50 (AssignmentCompleted) + 20 (FirstVictory)
         Assert.That(result.RecentGains.Events.Count, Is.EqualTo(2));
-        Assert.That(result.RecentGains.Events.Any(e => e.Description == "Completed assignment bonus" && e.XpEarned == 50), Is.True);
+        Assert.That(result.RecentGains.Events.Any(e => e.Description == "Authentic completion bonus" && e.XpEarned == 50), Is.True);
         Assert.That(result.RecentGains.Events.Any(e => e.Description == "Earned badge: First Victory" && e.XpEarned == 20), Is.True);
         _studentCourseProfileRepositoryMock.Verify(r => r.UpdateAsync(It.Is<StudentCourseProfile>(p => p.LastLeaderboardVisitDate.HasValue && p.LastLeaderboardVisitDate.Value > previousVisit)), Times.Once);
     }
@@ -1432,7 +1453,7 @@ public class GamificationServiceTests
         Assert.That(result.RecentGains.TotalXpGained, Is.EqualTo(150));
         Assert.That(result.RecentGains.Events.Count, Is.EqualTo(2));
 
-        Assert.That(result.RecentGains.Events[0].Description, Is.EqualTo("Completed assignment bonus"));
+        Assert.That(result.RecentGains.Events[0].Description, Is.EqualTo("Authentic completion bonus"));
         Assert.That(result.RecentGains.Events[0].XpEarned, Is.EqualTo(50));
         Assert.That(result.RecentGains.Events[0].CreatedAt, Is.EqualTo(assignmentBonusTime));
 
@@ -2472,5 +2493,137 @@ public class GamificationServiceTests
         Assert.That(currentStudent.TotalXp, Is.EqualTo(34)); // 10 + 20 (FirstSpark) + 4 (Overtake)
         Assert.That(currentStudent.BestHallOfFameRank, Is.EqualTo(1));
         Assert.That(currentStudent.Events.Any(e => e.EventType == GamificationEventType.HallOfFameOvertake && e.XpEarned == 4), Is.True);
+    }
+
+    [Test]
+    public async Task ProcessTestRunAsync_WhenNonAuthenticCompletionAndRequired_WithholdsAssignmentQuickAndChapterBonuses()
+    {
+        const int assignmentId = 42;
+        const int courseId = 10;
+        const int periodId = 1;
+        const int userId = 5;
+        var weekday = new DateTime(2026, 10, 20, 12, 0, 0, DateTimeKind.Utc);
+
+        var chapter = new Chapter { Id = 7, CourseId = courseId, PeriodId = periodId };
+        var assignment = new Assignment { Id = assignmentId, TopicId = 7, Topic = chapter };
+        assignment.LoadTests((List<Test>)[new() { Id = 1, TestName = "Test1" }]);
+        chapter.Assignments = (List<Assignment>)[assignment];
+
+        _assignmentRepositoryMock.Setup(r => r.GetSingleWithTestsAndCourseAsync(assignmentId)).ReturnsAsync(assignment);
+        _assignmentRepositoryMock.Setup(r => r.GetByTopicWithTests(7)).ReturnsAsync((List<Assignment>)[assignment]);
+        _courseGamificationConfigRepositoryMock.Setup(r => r.GetByCourseIdAsync(courseId))
+            .ReturnsAsync(new CourseGamificationConfig(courseId)
+            {
+                IsGamificationEnabled = true,
+                IsBadgesEnabled = true,
+                RequireAuthenticCompletion = true
+            });
+
+        var profile = new StudentCourseProfile(userId, courseId, periodId);
+        _studentCourseProfileRepositoryMock.Setup(r => r.GetByUserCourseAndPeriodAsync(userId, courseId, periodId))
+            .ReturnsAsync(profile);
+        _studentCourseProfileRepositoryMock.Setup(r => r.CountAssignmentCompletionsAsync(assignmentId, courseId, periodId))
+            .ReturnsAsync(0);
+
+        _authenticityServiceMock
+            .Setup(s => s.EvaluateForAssignmentCompletionAsync(assignment, userId, It.IsAny<IReadOnlySet<int>>(), It.IsAny<DateTime?>()))
+            .ReturnsAsync(new AssignmentAuthenticityAssessment(true, false, 1, 1, TimeSpan.FromMinutes(1), weekday.AddMinutes(-1), weekday, false));
+
+        var testRun = new TestRun
+        {
+            AssignmentId = assignmentId,
+            UserId = userId,
+            CreateDateTime = weekday,
+            TestResults = (List<TestResult>)[new() { TestId = 1, Passed = true }]
+        };
+
+        await _service.ProcessTestRunAsync(testRun);
+
+        Assert.That(profile.NonAuthenticCompletionsCount, Is.EqualTo(1));
+        Assert.That(profile.HasCompletedAssignment(assignmentId), Is.True);
+        Assert.That(profile.HasCompletedAssignmentAuthentically(assignmentId), Is.False);
+        Assert.That(profile.HasCompletedChapter(7), Is.True);
+        Assert.That(profile.TotalXp, Is.EqualTo(10 + Badge.FirstSpark.XpReward + Badge.FirstVictory.XpReward + Badge.SpeedDemon.XpReward + Badge.CleanSweep.XpReward));
+    }
+
+    [Test]
+    public async Task GetHallOfFameAndWeeklySprint_NonAuthenticCompletionsCount_ExposedOnlyForLector()
+    {
+        const int courseId = 10;
+        const int periodId = 1;
+        var eventTime = DateTime.UtcNow;
+
+        _courseGamificationConfigRepositoryMock.Setup(r => r.GetByCourseIdAsync(courseId))
+            .ReturnsAsync(new CourseGamificationConfig(courseId)
+            {
+                IsGamificationEnabled = true,
+                IsLeaderboardEnabled = true,
+                IsWeeklyStreakEnabled = true
+            });
+
+        var p1 = new StudentCourseProfile(1, courseId, periodId) { User = new User { FirstName = "A", LastName = "One" } };
+        p1.AwardPassedTestXp(1, eventTime, isBadgesEnabled: false);
+        p1.AwardAssignmentBonus(101, eventTime, isBadgesEnabled: false, isAuthentic: false);
+
+        _studentCourseProfileRepositoryMock.Setup(r => r.GetForLeaderboardByCourseAndPeriodAsync(courseId, periodId))
+            .ReturnsAsync([p1]);
+        _studentCourseProfileRepositoryMock.Setup(r => r.GetForWeeklySprintLeaderboardAsync(courseId, periodId, It.IsAny<DateTime>()))
+            .ReturnsAsync([p1]);
+
+        var hofStudent = await _service.GetHallOfFameLeaderboardAsync(courseId, 1, periodId, isLector: false);
+        var hofLector = await _service.GetHallOfFameLeaderboardAsync(courseId, 999, periodId, isLector: true);
+        var sprintStudent = await _service.GetWeeklySprintLeaderboardAsync(courseId, 1, periodId, isLector: false);
+        var sprintLector = await _service.GetWeeklySprintLeaderboardAsync(courseId, 999, periodId, isLector: true);
+
+        Assert.That(hofStudent.Entries[0].NonAuthenticCompletionsCount, Is.Null);
+        Assert.That(hofLector.Entries[0].NonAuthenticCompletionsCount, Is.EqualTo(1));
+        Assert.That(sprintStudent[0].NonAuthenticCompletionsCount, Is.Null);
+        Assert.That(sprintLector[0].NonAuthenticCompletionsCount, Is.EqualTo(1));
+    }
+
+    [Test]
+    public async Task RetroactiveAuthenticityReclaim_PreviewDoesNotMutateAndApplyUpdatesProfileWithPendingNotice()
+    {
+        const int courseId = 10;
+        const int periodId = 1;
+        var t1 = new DateTime(2026, 10, 20, 10, 0, 0, DateTimeKind.Utc);
+
+        var chapter = new Chapter { Id = 7, CourseId = courseId, PeriodId = periodId };
+        var assignment = new Assignment { Id = 42, TopicId = 7, Topic = chapter };
+        assignment.LoadTests((List<Test>)[new() { Id = 1, TestName = "T1" }]);
+        chapter.Assignments = (List<Assignment>)[assignment];
+
+        var studentProfile = new StudentCourseProfile(5, courseId, periodId)
+        {
+            User = new User { FirstName = "Alice", LastName = "Dev" }
+        };
+        studentProfile.AwardPassedTestXp(1, t1, isBadgesEnabled: false); // +10
+        studentProfile.AwardAssignmentBonus(42, t1, previousCompletionsCount: 0, isBadgesEnabled: true, isAuthentic: true); // +50 + 50 + badges
+        studentProfile.AwardChapterBonus(7, t1, isBadgesEnabled: false, isAuthentic: true); // +100
+
+        _authenticityServiceMock.Setup(s => s.GetCourseTopicsWithAssignmentsAndTestsAsync(courseId, periodId))
+            .ReturnsAsync([chapter]);
+        _authenticityServiceMock
+            .Setup(s => s.EvaluateForUserAsync(42, 5, It.IsAny<IReadOnlySet<int>>(), It.IsAny<DateTime?>()))
+            .ReturnsAsync(new AssignmentAuthenticityAssessment(true, false, 1, 1, TimeSpan.FromMinutes(1), t1, t1, false));
+        _studentCourseProfileRepositoryMock.Setup(r => r.GetByCourseAndPeriodAsync(courseId, periodId))
+            .ReturnsAsync([studentProfile]);
+
+        int xpBefore = studentProfile.TotalXp;
+        var preview = await _service.PreviewRetroactiveAuthenticityReclaimAsync(courseId, periodId);
+
+        Assert.That(preview.AffectedStudentsCount, Is.EqualTo(1));
+        Assert.That(preview.TotalXpToReclaim, Is.EqualTo(200));
+        Assert.That(preview.StudentImpacts[0].DisplayName, Is.EqualTo("Alice Dev"));
+        Assert.That(preview.Applied, Is.False);
+        Assert.That(studentProfile.TotalXp, Is.EqualTo(xpBefore));
+        _studentCourseProfileRepositoryMock.Verify(r => r.UpdateRangeAsync(It.IsAny<IEnumerable<StudentCourseProfile>>()), Times.Never);
+
+        var applied = await _service.ApplyRetroactiveAuthenticityReclaimAsync(courseId, periodId);
+
+        Assert.That(applied.TotalXpToReclaim, Is.EqualTo(200));
+        Assert.That(studentProfile.TotalXp, Is.EqualTo(xpBefore - 200));
+        Assert.That(studentProfile.HasPendingRetroactiveXpAdjustment(), Is.True);
+        _studentCourseProfileRepositoryMock.Verify(r => r.UpdateRangeAsync(It.IsAny<IEnumerable<StudentCourseProfile>>()), Times.Once);
     }
 }

@@ -73,9 +73,11 @@ flowchart TD
    - Domain methods:
      - `Enroll`, `HideFromLeaderboard`, `ShowOnLeaderboard`, `RecordLeaderboardVisit`
      - `AwardPassedTestXp`: awards `10 XP` per unique passing test; when `isBadgesEnabled == true`, awards `FirstSpark` ($\ge 1$ passed test), `QuarterCentury` ($\ge 25$ passed tests), `HalfCentury` ($\ge 50$ passed tests), `CenturyClub` ($\ge 100$ passed tests), time-of-day badges (`NightOwl`, `EarlyBird`), and `WeekendWarrior` (evaluating time-of-day and weekend checks in `Europe/Brussels` local time while storing the UTC `timestamp` as `EarnedAt`).
-     - `AwardAssignmentBonus`: awards `50 XP` (+ quick completion speed bonus); when `isBadgesEnabled == true`, awards `FirstVictory` ($\ge 1$ completed assignment in the course), `HighFive` ($\ge 5$ completed assignments in the course), and `SpeedDemon` (if top-10 fastest).
+     - `AwardAssignmentBonus`: awards `50 XP` (+ quick completion speed bonus) when `isAuthentic == true`, or records `0 XP` (incrementing `NonAuthenticCompletionsCount` and skipping `AssignmentCompletedQuickly`) when `isAuthentic == false`; when `isBadgesEnabled == true`, awards `FirstVictory`, `HighFive`, and `SpeedDemon` regardless of authenticity.
+     - `AwardChapterBonus`: awards `100 XP` when `isAuthentic == true`, or records `0 XP` when `isAuthentic == false`; awards `CleanSweep` when `isBadgesEnabled == true`.
+     - `HasCompletedAssignmentAuthentically`, `HasPendingRetroactiveXpAdjustment`, `ReclaimNonAuthenticCompletionXp` (`XpEarned = 0` on non-authentic completion events, recalculates `TotalXp`/`LastXpEarnedAt`/`NonAuthenticCompletionsCount`, records pending student adjustment notice).
      - `RecordWeeklyActivity`: updates `WeeklyStreak`; when `isBadgesEnabled == true`, awards `WarmingUp` (`CurrentStreak >= 2`), `OnFire` (`CurrentStreak >= 4`), `Unstoppable` (`CurrentStreak >= 6`), and `IronWill` (`CurrentStreak >= 8`).
-     - `AwardChapterBonus`, `AwardTeamSynergyBonus`, `NeedsWeeklyStreakEvaluation`, `EvaluateWeeklyStreak`
+     - `AwardTeamSynergyBonus`, `NeedsWeeklyStreakEvaluation`, `EvaluateWeeklyStreak`
      - `AwardBadge(Badge badge, DateTime timestamp)`: enforces `badge != null`, ensures each badge type is awarded at most once, records `StudentBadge`, and when `badge.XpReward > 0` and no `(BadgeEarned, badge.Value)` event exists yet, adds `badge.XpReward` to `TotalXp`, updates `LastXpEarnedAt` only when `!LastXpEarnedAt.HasValue || timestamp > LastXpEarnedAt.Value`, and adds `GamificationEvent(Id, GamificationEventType.BadgeEarned, badge.Value, badge.XpReward, timestamp)`.
      - **New**: `public bool EvaluateHallOfFameProgression(int previousRank, int newRank, DateTime timestamp)` (`[AC-2]`, `[DR-8]`):
        - Enforces `Contracts.Require(previousRank > 0, "Previous rank must be positive.")` and `Contracts.Require(newRank > 0, "New rank must be positive.")`.
@@ -178,6 +180,14 @@ flowchart TD
 
 9. **`TestRun` Domain Metrics (`Guts.Domain.TestRunAggregate.TestRun`)**:
    - Intention-revealing domain properties: `HasPassingTests`, `PassedTestsCount`, `FailedTestsCount`, eliminating procedural LINQ inspection in `GamificationService` and `TestRunController`.
+
+10. **`AssignmentAuthenticityPolicy` (`AssignmentAuthenticityPolicy.cs`)** (`[AC-2]`, `[AC-9]`, `[DR-14]`):
+   - Pure domain policy evaluating `(TestRunSnapshots, SolutionFileModifyDateTimesUtc, AssignmentTestIds)` ordered chronologically up to first 100% completion:
+     - First test run serves as the baseline (files saved `<= firstRunTimeUtc + 2s` are consumed with the baseline).
+     - Requires `ElapsedTime >= 10 min` (`firstCompletionUtc - firstRunTimeUtc`) AND at least `Math.Min(2, totalAssignmentTests)` post-baseline hybrid progress runs (runs where cumulative passing tests strictly increase OR at least one `SolutionFile` was modified within `+2s` of the run).
+
+11. **`CourseGamificationConfig` (`CourseGamificationConfig.cs`)**:
+   - Adds `RequireAuthenticCompletion` (default `true`).
 
 ---
 
@@ -350,6 +360,7 @@ flowchart TD
 - **Migration Required?**: `Yes`
   - Migration name: `AddHallOfFameTiersAndBestRank` (adds nullable `BestHallOfFameRank` and `BestHallOfFameTier` integer columns to `StudentCourseProfiles`).
   - Migration name: `BackfillBadgeXpRewards` (data migration inserting missing `GamificationEvents` rows with `EventType = 9` / `CreatedAt = StudentBadges.EarnedAt` and updating `StudentCourseProfiles.TotalXp` and `LastXpEarnedAt`, with a reversible `Down` migration).
+  - Migration name: `AddAuthenticCompletionTracking` (adds `CourseGamificationConfigs.RequireAuthenticCompletion` default `true`, `StudentCourseProfiles.NonAuthenticCompletionsCount` default `0`, and nullable `LastRetroactiveXpAdjustmentAmount` / `LastRetroactiveXpAdjustmentDate`).
 
 ### Repository Implementations (`Guts.Infrastructure/Repositories/StudentCourseProfileDbRepository.cs`)
 - `IsUserLectorAsync(int userId)`:
@@ -401,6 +412,12 @@ flowchart TD
   - Resolves `int? effectiveUserId = IsLector() ? perspectiveUserId : GetUserId();`
   - Invokes `gamificationService.GetClassGroupLeaderboardAsync(courseId, periodId, effectiveUserId)`.
   - Produces `IReadOnlyList<ClassGroupLeaderboardEntryDto>`.
+- `GET api/courses/{courseId}/gamification/authenticity/reclaim-preview` (`[Authorize(Roles = Role.Constants.Lector)]`):
+  - Returns `RetroactiveAuthenticityReclaimPreviewDto` (`Applied = false`).
+- `POST api/courses/{courseId}/gamification/authenticity/reclaim` (`[Authorize(Roles = Role.Constants.Lector)]`):
+  - Applies retroactive XP reclamation and returns `RetroactiveAuthenticityReclaimPreviewDto` (`Applied = true`).
+- `GET api/assignments/{assignmentId}/foruser/{userId}` and `/forteam/{teamId}`:
+  - Populates `AssignmentDetailModel.Authenticity` when all tests are passing (diagnostic counts/minutes populated only when `IsLector()` is true).
 
 ---
 
@@ -443,7 +460,9 @@ flowchart TD
    - **Conditional Class Column**: Only renders the `Class` header (`<th>Class</th>`) and student class group badge (`<td>`) when `isClassCompetitionEnabled && hasClasses` is `true`.
    - Displays a motivational callout banner (`#weeklySprintGetOnBoardCallout`) when viewing from a student's perspective (`!isTeacher || !!perspectiveUserId`) and the student is not yet on the Weekly Sprint Leaderboard (`!isCurrentUserOnBoard`), triggering the student to earn XP to get on the board.
 4. **`CourseGamificationHeroComponent` (`course-gamification-hero.component.ts` & `.html`)**:
-   - Accepts `@Input() public readOnly: boolean = false;`.
+   - Accepts `@Input() public readOnly: boolean = false;` and `@Input() public config: ICourseGamificationConfigModel | null = null;`.
+   - Includes a compact info icon button (`#openXpInfoModalBtn`, visible in both editable and `readOnly` modes) that opens the `"How XP & Badges Work"` modal (`#xpInfoModal`) summarizing XP & badge reward rules and the **Authentic Completion Bonuses** explanation (`#xpInfoAuthenticSection`, without revealing numeric thresholds).
+   - Displays a compact baseline tip (`#heroBaselineTip`) at the bottom of the Hero card when `config?.requireAuthenticCompletion !== false`, advising students to run all tests before starting an exercise.
    - When `readOnly` is `true`, the "Customize Profile" / settings button is hidden and `openSettings()` is disabled so teachers cannot alter a student's profile settings.
 5. **`CourseGamificationBadgesComponent` (`course-gamification-badges.component.ts` & `.html`)**:
    - Displays all badge metadata from `GET /api/gamification/badges`, rendering a `+{{ badge.xpReward }} XP` reward pill on every badge card (both locked and unlocked).

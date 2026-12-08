@@ -62,7 +62,7 @@ public class GamificationController(
         int effectiveUserId = IsLector() && perspectiveUserId.HasValue
             ? perspectiveUserId.Value
             : GetUserId();
-        var leaderboard = await gamificationService.GetWeeklySprintLeaderboardAsync(courseId, effectiveUserId, periodId);
+        var leaderboard = await gamificationService.GetWeeklySprintLeaderboardAsync(courseId, effectiveUserId, periodId, IsLector());
         return Ok(leaderboard);
     }
 
@@ -150,6 +150,28 @@ public class GamificationController(
     {
         var badges = gamificationService.GetBadgeMetadata();
         return Ok(badges);
+    }
+
+    [HttpGet("authenticity/reclaim-preview")]
+    [Authorize(Roles = Role.Constants.Lector)]
+    [ProducesResponseType(typeof(RetroactiveAuthenticityReclaimPreviewDto), (int)HttpStatusCode.OK)]
+    public async Task<IActionResult> PreviewRetroactiveAuthenticityReclaim(
+        int courseId,
+        [FromQuery] int? periodId = null)
+    {
+        var preview = await gamificationService.PreviewRetroactiveAuthenticityReclaimAsync(courseId, periodId);
+        return Ok(preview);
+    }
+
+    [HttpPost("authenticity/reclaim")]
+    [Authorize(Roles = Role.Constants.Lector)]
+    [ProducesResponseType(typeof(RetroactiveAuthenticityReclaimPreviewDto), (int)HttpStatusCode.OK)]
+    public async Task<IActionResult> ApplyRetroactiveAuthenticityReclaim(
+        int courseId,
+        [FromQuery] int? periodId = null)
+    {
+        var result = await gamificationService.ApplyRetroactiveAuthenticityReclaimAsync(courseId, periodId);
+        return Ok(result);
     }
 
     [HttpPost("streak-reminders/test-email")]

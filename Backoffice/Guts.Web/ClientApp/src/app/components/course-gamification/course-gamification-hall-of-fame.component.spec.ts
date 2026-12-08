@@ -218,4 +218,32 @@ describe("CourseGamificationHallOfFameComponent", () => {
     expect(getHeaderTexts()).toContain("Class");
     expect(fixture.nativeElement.querySelector("tbody").textContent).toContain("1TIN-A");
   });
+
+  it("should render non-authentic badge only for entries with nonAuthenticCompletionsCount > 0", () => {
+    expect(
+      fixture.nativeElement.querySelectorAll('[data-testid="hof-non-authentic-badge"]'),
+    ).toHaveSize(0);
+
+    const flaggedModel: IHallOfFameLeaderboardModel = {
+      ...mockHallOfFame,
+      entries: [
+        { ...mockHallOfFame.entries[0], nonAuthenticCompletionsCount: 2 },
+        { ...mockHallOfFame.entries[1], nonAuthenticCompletionsCount: 0 },
+      ],
+    };
+    gamificationServiceSpy.getHallOfFame.and.returnValue(of(GetResult.success(flaggedModel)));
+    component.isTeacher = true;
+    component.loadHallOfFame();
+    fixture.detectChanges();
+
+    const badges = fixture.nativeElement.querySelectorAll('[data-testid="hof-non-authentic-badge"]');
+    expect(badges).toHaveSize(1);
+    expect(badges[0].textContent).toContain("2");
+
+    component.isTeacher = false;
+    fixture.detectChanges();
+    expect(
+      fixture.nativeElement.querySelectorAll('[data-testid="hof-non-authentic-badge"]'),
+    ).toHaveSize(0);
+  });
 });

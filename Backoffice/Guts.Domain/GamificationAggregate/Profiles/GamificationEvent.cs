@@ -29,6 +29,11 @@ public class GamificationEvent : Entity
         CreatedAt = createdAt;
     }
 
+    internal void ZeroOutXp()
+    {
+        XpEarned = 0;
+    }
+
     protected override IEnumerable<object> GetIdComponents()
     {
         yield return Id;

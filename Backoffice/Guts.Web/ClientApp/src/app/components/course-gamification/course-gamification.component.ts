@@ -129,6 +129,10 @@ export class CourseGamificationComponent implements OnInit, OnDestroy {
     this._studentOptions.set(v);
   }
 
+  public onAuthenticityReclaimed(): void {
+    this.loadTeacherStudentOptions();
+  }
+
   private userLoaded: boolean = false;
   private userSub?: Subscription;
   private periodSub?: Subscription;

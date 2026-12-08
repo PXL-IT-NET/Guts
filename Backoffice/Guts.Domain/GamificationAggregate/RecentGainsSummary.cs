@@ -55,13 +55,14 @@ public class RecentGainsSummary
 
         foreach (var evt in events.Where(e =>
                      e.EventType != GamificationEventType.PassedTest &&
-                     e.EventType != GamificationEventType.HallOfFameOvertake))
+                     e.EventType != GamificationEventType.HallOfFameOvertake &&
+                     e.XpEarned > 0))
         {
             string desc = evt.EventType switch
             {
-                GamificationEventType.AssignmentCompleted => "Completed assignment bonus",
+                GamificationEventType.AssignmentCompleted => "Authentic completion bonus",
                 GamificationEventType.AssignmentCompletedQuickly => "Quick assignment completion bonus (Top 10)",
-                GamificationEventType.ChapterCompleted => "Completed chapter bonus",
+                GamificationEventType.ChapterCompleted => "Authentic chapter bonus",
                 GamificationEventType.TeamSynergy => "Team synergy bonus",
                 GamificationEventType.HallOfFameTierUp =>
                     $"Hall of Fame level up bonus ({HallOfFameLeague.GetTierMetadata((HallOfFameTier)evt.TargetId).Name})",

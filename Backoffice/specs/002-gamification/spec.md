@@ -3,7 +3,7 @@
 - **Feature ID**: `002-gamification`
 - **Status**: `Implemented`
 - **Created**: `2026-10-27`
-- **Updated**: `2026-12-07`
+- **Updated**: `2026-12-08`
 
 ---
 
@@ -23,7 +23,7 @@ Teachers (`Lector`) are completely excluded from all rankings and do not have a 
 
 - **Actors**: `Student`, `Lector (Teacher)`, `Background Scheduler (Quartz.NET: SprintLeaderboardJob, StreakReminderJob; see 009-scheduled-jobs)`
 
-- **US-1 (Configure Course Gamification & Class Groups)**: As a **Lector**, I want to toggle gamification and its individual sub-features (Weekly Streaks, Leaderboards, Class Competition, Team Synergy, Badges) per course, and manage `CourseClassGroup` entities so I can tailor the experience to my course structure.
+- **US-1 (Configure Course Gamification & Class Groups)**: As a **Lector**, I want to toggle gamification and its individual sub-features (Weekly Streaks, Leaderboards, Class Competition, Team Synergy, Badges, Require Authentic Completion) per course, manage `CourseClassGroup` entities, and audit/reclaim non-authentic completion XP with a preview so I can tailor the experience and uphold hands-on learning integrity.
 - **US-2 (Manage Student Profile & Privacy)**: As a **Student**, I want to customize my avatar, pseudonym, class group membership, and leaderboard visibility (`ShowInLeaderBoard`, `UsePseudonym`) so I can participate comfortably.
 - **US-3 (Earn XP, Levels, Streaks, Badges, and Ranking Bonuses from Test Runs)**: As a **Student**, I want to automatically earn XP, level progression, weekly streak increments, badges, and Hall of Fame overtake (`+4 XP` for 1 student, `+6 XP` for 2+ students on the same day, capped at `6 XP/day`) and tier-promotion (`+5 XP`) bonuses when my IDE submits passing test runs (`TestRun`) that yield new XP for exercises and project components.
 - **US-4 (Review Recent XP Gains)**: As a **Student**, I want to see a concise breakdown of XP events earned since my last visit to the gamification dashboard (`RecentXpGainDto`), where all passing test events are summarized into a single row (`"Made {count} test(s) green"`) while bonus events (including overtake, tier-up, and rank defense bonuses) are listed individually.
@@ -35,6 +35,9 @@ Teachers (`Lector`) are completely excluded from all rankings and do not have a 
 - **US-8 (Thursday Midday Streak Reminder Notification & Throttled Queue)**:
   - As a **Student** with an active streak (`CurrentStreak > 0`), I want to receive an encouraging and supportive reminder email every Thursday around midday if I haven't earned any XP yet in the current week, highlighting my current streak, my next Hall of Fame target to beat, and smart assignment suggestions (focusing on exercises I've started but not yet completed), so that I am motivated to practice and keep my streak alive before the week ends.
   - As the **Background Scheduler**, I want to periodically check courses with gamification and streaks enabled every Thursday around midday, queue personalized reminder emails for eligible students who still have incomplete tests in the course, and dispatch them through `IMailSender` using a throttled queue to prevent SMTP servers from classifying the emails as spam.
+- **US-9 (Authentic Assignment & Chapter Completion & Teacher Auditing)**:
+  - As a **Student**, I want to earn `"Authentic completion bonus"` (`+50 XP`), Quick Top-10 Bonus (`+20–50 XP`), and `"Authentic chapter bonus"` (`+100 XP`) when I genuinely work through exercises iteratively over time, see clear guidance on the Gamification page (without exposing exact numeric thresholds), see my completion bonus status on Assignment Detail, and be notified if a Lector audit adjusts my XP.
+  - As a **Lector (Teacher)**, I want non-authentic one-shot completions to be withheld from completion XP bonuses, spot students with non-authentic completions via a teacher-only leaderboard badge and diagnostic Assignment Detail indicator, and preview/apply retroactive XP reclamation in Teacher Controls.
 
 ---
 
@@ -43,7 +46,7 @@ Teachers (`Lector`) are completely excluded from all rankings and do not have a 
 ### AC-1: Course Configuration & Feature Toggles
 - **Given** a course (`CourseId > 0`)
 - **When** the course gamification configuration is requested and none exists yet
-- **Then** a default `CourseGamificationConfig` is created with `IsGamificationEnabled = false` and all sub-toggles (`IsWeeklyStreakEnabled`, `IsLeaderboardEnabled`, `IsClassCompetitionEnabled`, `IsTeamSynergyEnabled`, `IsBadgesEnabled`) set to `true`.
+- **Then** a default `CourseGamificationConfig` is created with `IsGamificationEnabled = false` and all sub-toggles (`IsWeeklyStreakEnabled`, `IsLeaderboardEnabled`, `IsClassCompetitionEnabled`, `IsTeamSynergyEnabled`, `IsBadgesEnabled`, `RequireAuthenticCompletion`) set to `true`.
 - **When** a Lector updates the configuration
 - **Then** the feature flags are persisted and govern subsequent test-run processing and leaderboard visibility.
 
@@ -54,14 +57,19 @@ Teachers (`Lector`) are completely excluded from all rankings and do not have a 
   - **If** the user is a student (`Student` role), **Then**:
     1. **First-time Passing Test (`+10 XP`)**: For each passing `TestId` not previously recorded as a `PassedTest` event on the student's `StudentCourseProfile`, `10 XP` is awarded.
     2. **Weekly Streak Update**: If `IsWeeklyStreakEnabled == true`, the student's `WeeklyStreak` is updated for the ISO year/week of `testRun.CreateDateTime`.
-    3. **Assignment Completion Bonus (`+50 XP` + Speed Bonus)**: If the student has now passed **all** tests of the `Assignment` (and has not yet received `AssignmentCompleted` for it), `50 XP` is awarded. Additionally, based on `previousCompletionsCount` in the same course and period:
-       - 1st completion (`0` previous): `+50 XP`
-       - 2nd completion (`1` previous): `+40 XP`
-       - 3rd completion (`2` previous): `+30 XP`
-       - 4th–10th completion (`3..9` previous): `+20 XP`
-       - 11th+ completion: `+0 XP`
-       If a quick bonus (`> 0 XP`) is awarded, an `AssignmentCompletedQuickly` event is logged and the `SpeedDemon` badge is awarded (if badges are enabled).
-    4. **Chapter / Topic Completion Bonus (`+100 XP`)**: If the student has now passed **all** tests across **all** assignments in the `Topic` (and has not yet received `ChapterCompleted` for that topic), `100 XP` is awarded along with the `CleanSweep` badge.
+    3. **Authentic Assignment Completion Bonus (`+50 XP` + Speed Bonus)**: If the student has now passed **all** tests of the `Assignment` (and has not yet received `AssignmentCompleted` for it):
+       - When `config.RequireAuthenticCompletion == true`, authenticity is evaluated via `AssignmentAuthenticityPolicy` (`AC-9`, `DR-14`).
+       - If **authentic** (or `RequireAuthenticCompletion == false`), `50 XP` is awarded (`AssignmentCompleted`, `"Authentic completion bonus"`). Additionally, based on `previousCompletionsCount` of **authentic** (`XpEarned > 0`) completions in the same course and period:
+         - 1st completion (`0` previous): `+50 XP`
+         - 2nd completion (`1` previous): `+40 XP`
+         - 3rd completion (`2` previous): `+30 XP`
+         - 4th–10th completion (`3..9` previous): `+20 XP`
+         - 11th+ completion: `+0 XP`
+         If a quick bonus (`> 0 XP`) is awarded, an `AssignmentCompletedQuickly` event is logged and the `SpeedDemon` badge is awarded (if badges are enabled).
+       - If **non-authentic**, `AssignmentCompleted` is recorded with `XpEarned = 0` (incrementing `NonAuthenticCompletionsCount`), no `AssignmentCompletedQuickly` XP/event is awarded (and no Top-10 speed slot is consumed), while badges (`FirstVictory`, `HighFive`, `SpeedDemon` when in top-10 slot) are still awarded if `IsBadgesEnabled == true`.
+    4. **Authentic Chapter / Topic Completion Bonus (`+100 XP`)**: If the student has now passed **all** tests across **all** assignments in the `Topic` (and has not yet received `ChapterCompleted` for that topic):
+       - When `config.RequireAuthenticCompletion == true`, the chapter is **authentic** if and only if **all** assignments in that topic that contain tests were completed authentically (`HasCompletedAssignmentAuthentically`).
+       - If **authentic** (or `RequireAuthenticCompletion == false`), `100 XP` is awarded (`ChapterCompleted`, `"Authentic chapter bonus"`). If **non-authentic**, `ChapterCompleted` is recorded with `XpEarned = 0`. In both cases, `CleanSweep` is awarded if `IsBadgesEnabled == true`.
     5. **Team Synergy Bonus (`+30 XP`)**: If `IsTeamSynergyEnabled == true` and the student belongs to a `ProjectTeam` for the project topic where:
        - Every team member has passed at least one test of the component (`Overlaps`), AND
        - The union of passing tests across all team members covers 100% of the component's tests (`IsSubsetOf`),
@@ -150,7 +158,8 @@ Teachers (`Lector`) are completely excluded from all rankings and do not have a 
     - `XpEarned`: sum of `XpEarned` across all recent `PassedTest` events (e.g., `100` for 10 passed tests).
     - `CreatedAt`: the latest `CreatedAt` timestamp among the aggregated `PassedTest` events.
   - All `GamificationEventType.HallOfFameOvertake` events in the window are summarized into a single `RecentXpEventDto` (`"Overtake bonus (surpassed {count} student(s) in Hall of Fame)"`, where `count` is the total number of `HallOfFameOvertake` events in the window and `XpEarned` is their summed XP) whenever their summed `XpEarned > 0`, `GamificationEventType.HallOfFameTierUp` events are listed as `"Hall of Fame level up bonus ({TierName})"`, `GamificationEventType.HallOfFameRankDefended` events are listed as `"Hall of Fame rank defense bonus"`, and `GamificationEventType.BadgeEarned` events are listed individually as `"Earned badge: {BadgeName}"`.
-  - All other non-`PassedTest` bonus events (`AssignmentCompleted`, `AssignmentCompletedQuickly`, `ChapterCompleted`, `TeamSynergy`) remain individual `RecentXpEventDto` items.
+  - All other non-`PassedTest` positive-XP bonus events (`XpEarned > 0` on `AssignmentCompleted` as `"Authentic completion bonus"`, `AssignmentCompletedQuickly`, `ChapterCompleted` as `"Authentic chapter bonus"`, `TeamSynergy`) remain individual `RecentXpEventDto` items. Zero-XP (`XpEarned == 0`) non-authentic completion events are excluded from `RecentGains`.
+  - If `profile.HasPendingRetroactiveXpAdjustment()` is `true` prior to recording the current visit, `RetroactiveXpAdjustment` (`XpReclaimed`, `AdjustedAt`) is populated on `StudentGamificationProfileDto` so the Hero card displays a one-time notice banner until that visit is recorded.
   - The resulting `RecentGains.Events` list is ordered by `CreatedAt` descending.
 - **And** `LastLeaderboardVisitDate` is updated to `DateTime.UtcNow` if more than 10 minutes have elapsed since the previous recorded visit (unless the request is made during user impersonation, in which case `LastLeaderboardVisitDate` is not updated).
 - **And** when a profile is requested with `perspectiveUserId` (`GET /api/courses/{courseId}/gamification/profile?perspectiveUserId={studentUserId}`):
@@ -266,6 +275,33 @@ Teachers (`Lector`) are completely excluded from all rankings and do not have a 
   - Each student's integer contribution to the class score is `5 + (int)Math.Round(TotalXp * w_k, MidpointRounding.AwayFromZero)`, where `5` is the flat recruitment/join bonus.
   - `ClassScore` is the sum of all member contributions in the class group (`0` when `StudentCount == 0`). Because $w_1 \ge w_2 \ge \dots > 0$ and the join bonus is $+5$, a student joining a class (even with `0 XP`) or passing a test strictly increases `ClassScore` and can never lower it.
   - Internal weight multipliers ($100\%, 60\%, 30\%, 15\%$) are never exposed in the UI; students only see the class `ClassScore` and their own personal contribution in score points (`CurrentUserContribution`).
+- **DR-14 (Assignment Authenticity Heuristic & Baseline Lock)**:
+  - Test runs are ordered chronologically (`CreateDateTime ASC, TestRunId ASC`), and evaluated up to the **first** test run where cumulative passing tests reach 100% of the assignment's tests (`firstCompletionUtc`).
+  - The **first test run (`index 0`) serves as the baseline**: any solution files saved up to `firstRunTimeUtc + 2s` are consumed with the baseline and do not count as post-baseline progress.
+  - **Progress runs after baseline**: For each subsequent test run up to `firstCompletionUtc`, a run counts as a progress run if either cumulative green tests strictly increase (`passedCount > maxPassedSoFar`) **or** at least one `SolutionFile` was modified after the previous cutoff (`<= runTimeUtc + 2s`).
+  - Required progress runs after baseline: $\ge \min(2, \text{totalAssignmentTests})$ (capping at `1` for 1-test exercises).
+  - Elapsed time between the **first test run** (`firstRunTimeUtc`) and the **first completion run** (`firstCompletionUtc`) must be $\ge 10$ minutes (`TimeSpan.FromMinutes(10)`).
+  - **Scope**: Individual `TestRun`s & `SolutionFile`s for Chapter exercises; combined team `TestRun`s & `SolutionFile`s for Project components.
+
+### AC-9: Authentic Completion Indicators & Student Transparency
+- **Leaderboard Badge (Teacher-Only)**:
+  - `LeaderboardEntryDto.NonAuthenticCompletionsCount` is populated **only** when requested by a `Lector` (`null` for students on both `leaderboard/weekly` and `leaderboard/hall-of-fame`).
+  - Teachers see a subtle warning pill (e.g., `⚠️ {count} non-authentic`) next to any student with `NonAuthenticCompletionsCount > 0`.
+- **Assignment Detail Page (`GET /api/assignments/{id}/foruser/{userId}` and `/forteam/{teamId}`)**:
+  - When all assignment tests are green, `AssignmentDetailModel.Authenticity` (`IsCompleted = true`, `IsAuthentic`) is returned.
+  - Exact diagnostic fields (`CodeChangeRunsCount`, `ProgressRunsCount`, `ElapsedMinutes`, `UsedFallbackProgressCount`) are populated **only** for `Lector`s (`null` for students).
+  - Teachers see a compact diagnostic badge (`✅ Authentic Completion (...)` / `⚠️ Non-Authentic Completion (...)`); students see only the high-level outcome without exact numeric thresholds.
+- **Gamification Dashboard XP & Badges Info Modal & Hero Baseline Tip**:
+  - Inside `CourseGamificationHeroComponent` (always visible in both student mode and read-only teacher perspective mode), a compact info icon button (`#openXpInfoModalBtn`) opens a `"How XP & Badges Work"` modal (`#xpInfoModal`) explaining general XP rewards (`+10 XP` per green test, `+50 XP` Authentic Completion Bonus, `+20–50 XP` Top-10 Speed Bonus, `+100 XP` Authentic Chapter Bonus, `+30 XP` Team Synergy, Hall of Fame climbing/defense) and achievement badge XP rewards (`+20–100 XP`).
+  - When `RequireAuthenticCompletion == true`, the modal also includes the **Authentic Completion Bonuses** section (`#xpInfoAuthenticSection`) suggesting that students run all tests before starting to establish a baseline and build solutions across **multiple test runs** making progress with **time investment**, without revealing exact numeric thresholds (`2` progress runs / `10` minutes).
+  - Additionally, when `RequireAuthenticCompletion == true`, `CourseGamificationHeroComponent` renders a compact footer tip (`#heroBaselineTip`) at the bottom of the Hero card explicitly advising students to run all tests once before starting an exercise so their progress counts toward Authentic Completion bonuses (without revealing numeric thresholds).
+
+### AC-10: Lector Retroactive Authenticity Preview & XP Reclamation
+- **Given** a `Lector` opening **Teacher Controls** for a course
+- **When** clicking **Preview Affected Students** (`GET /api/courses/{courseId}/gamification/authenticity/reclaim-preview`)
+- **Then** the system evaluates all students in the active period with positive-XP `AssignmentCompleted` or `ChapterCompleted` events against `AssignmentAuthenticityPolicy` (re-evaluating chapters if any assignment in the topic is non-authentic) and returns `RetroactiveAuthenticityReclaimPreviewDto` (`Applied = false`) without mutating data.
+- **When** clicking **Apply XP Adjustment** (`POST /api/courses/{courseId}/gamification/authenticity/reclaim`)
+- **Then** matching `AssignmentCompleted`, `AssignmentCompletedQuickly`, and `ChapterCompleted` events are zeroed out (`XpEarned = 0`), `TotalXp`, `LastXpEarnedAt`, and `NonAuthenticCompletionsCount` are recalculated, `LastRetroactiveXpAdjustmentAmount` / `LastRetroactiveXpAdjustmentDate` are recorded so affected students see a one-time notice banner on their next visit, and badges / `PassedTest` XP remain untouched.
 
 ---
 
@@ -281,8 +317,9 @@ Teachers (`Lector`) are completely excluded from all rankings and do not have a 
   - Can view **all** Hall of Fame tiers (either all entries across all tiers or filtered by a selected tier).
   - Can pass `perspectiveUserId` on `GET profile`, `GET leaderboard/hall-of-fame`, `GET leaderboard/weekly`, and `GET leaderboard/classes` to inspect that student's Hero Summary card, earned badges, and leaderboard perspective in read-only mode.
   - Cannot modify a student's profile or privacy preferences (profile customization is disabled/hidden in student perspective mode).
-  - Exclusive permission to update course gamification configuration (`PUT config`).
+  - Exclusive permission to update course gamification configuration (`PUT config`), preview retroactive authenticity reclamation (`GET authenticity/reclaim-preview`), and apply retroactive XP reclamation (`POST authenticity/reclaim`).
   - Exclusive permission to create (`POST classes`) and delete (`DELETE classes/{classGroupId}`) course class groups.
+  - Exclusive visibility into `NonAuthenticCompletionsCount` on leaderboards and raw authenticity diagnostic counts/minutes on `AssignmentDetailModel`.
 
 ---
 

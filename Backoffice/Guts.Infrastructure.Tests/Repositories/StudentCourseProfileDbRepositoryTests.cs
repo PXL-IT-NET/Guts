@@ -283,4 +283,30 @@ internal class StudentCourseProfileDbRepositoryTests : RepositoryTestsBase
         var completionCount = await repo.CountAssignmentCompletionsAsync(42, course.Id, period.Id);
         Assert.That(completionCount, Is.EqualTo(1));
     }
+
+    [Test]
+    public async Task CountAssignmentCompletionsAsync_ShouldExcludeZeroXpNonAuthenticCompletions()
+    {
+        var (course, period) = await Seeder.SeedCourseAndActivePeriodAsync("NET2");
+        var authenticStudent = await Seeder.SeedUserAsync("Auth", "Student");
+        var nonAuthenticStudent = await Seeder.SeedUserAsync("Fast", "Student");
+
+        await using (var seedContext = CreateDbContext())
+        {
+            var authenticProfile = new StudentCourseProfile(authenticStudent.Id, course.Id, period.Id);
+            authenticProfile.AwardAssignmentBonus(77, System.DateTime.UtcNow, previousCompletionsCount: null, isBadgesEnabled: false, isAuthentic: true);
+
+            var nonAuthenticProfile = new StudentCourseProfile(nonAuthenticStudent.Id, course.Id, period.Id);
+            nonAuthenticProfile.AwardAssignmentBonus(77, System.DateTime.UtcNow, previousCompletionsCount: null, isBadgesEnabled: false, isAuthentic: false);
+
+            seedContext.StudentCourseProfiles.AddRange(authenticProfile, nonAuthenticProfile);
+            await seedContext.SaveChangesAsync();
+        }
+
+        await using var context = CreateDbContext();
+        var repo = new StudentCourseProfileDbRepository(context);
+
+        var count = await repo.CountAssignmentCompletionsAsync(77, course.Id, period.Id);
+        Assert.That(count, Is.EqualTo(1));
+    }
 }

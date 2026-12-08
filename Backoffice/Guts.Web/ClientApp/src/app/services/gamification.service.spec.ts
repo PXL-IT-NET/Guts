@@ -280,4 +280,40 @@ describe("GamificationService", () => {
       .flush("Err", { status: 500, statusText: "Error" });
     expect(res.success).toBeFalse();
   });
+
+  it("previewAuthenticityReclaim should GET reclaim preview and applyAuthenticityReclaim should POST", () => {
+    let previewRes: any;
+    service.previewAuthenticityReclaim(10, 5).subscribe((r) => (previewRes = r));
+    const previewReq = httpMock.expectOne(
+      "api/courses/10/gamification/authenticity/reclaim-preview?periodId=5",
+    );
+    expect(previewReq.request.method).toBe("GET");
+    previewReq.flush({
+      affectedStudentsCount: 1,
+      affectedAssignmentsCount: 2,
+      affectedChaptersCount: 0,
+      totalXpToReclaim: 100,
+      applied: false,
+      studentImpacts: [],
+    });
+    expect(previewRes.success).toBeTrue();
+    expect(previewRes.value.totalXpToReclaim).toBe(100);
+
+    let applyRes: any;
+    service.applyAuthenticityReclaim(10, 5).subscribe((r) => (applyRes = r));
+    const applyReq = httpMock.expectOne(
+      "api/courses/10/gamification/authenticity/reclaim?periodId=5",
+    );
+    expect(applyReq.request.method).toBe("POST");
+    applyReq.flush({
+      affectedStudentsCount: 1,
+      affectedAssignmentsCount: 2,
+      affectedChaptersCount: 0,
+      totalXpToReclaim: 100,
+      applied: true,
+      studentImpacts: [],
+    });
+    expect(applyRes.success).toBeTrue();
+    expect(applyRes.value.applied).toBeTrue();
+  });
 });

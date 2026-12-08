@@ -17,6 +17,7 @@ public class CourseGamificationConfig : AggregateRoot
     public bool IsClassCompetitionEnabled { get; internal set; } = true;
     public bool IsTeamSynergyEnabled { get; internal set; } = true;
     public bool IsBadgesEnabled { get; internal set; } = true;
+    public bool RequireAuthenticCompletion { get; internal set; } = true;
 
     public bool IsWeeklyStreakActive => IsGamificationEnabled && IsWeeklyStreakEnabled;
     public bool IsHallOfFameActive => IsGamificationEnabled && IsLeaderboardEnabled;
@@ -37,6 +38,7 @@ public class CourseGamificationConfig : AggregateRoot
         IsClassCompetitionEnabled = true;
         IsTeamSynergyEnabled = true;
         IsBadgesEnabled = true;
+        RequireAuthenticCompletion = true;
     }
 
     public void UpdateSettings(
@@ -45,7 +47,8 @@ public class CourseGamificationConfig : AggregateRoot
         bool isLeaderboardEnabled,
         bool isClassCompetitionEnabled,
         bool isTeamSynergyEnabled,
-        bool isBadgesEnabled)
+        bool isBadgesEnabled,
+        bool requireAuthenticCompletion = true)
     {
         IsGamificationEnabled = isGamificationEnabled;
         IsWeeklyStreakEnabled = isWeeklyStreakEnabled;
@@ -53,6 +56,7 @@ public class CourseGamificationConfig : AggregateRoot
         IsClassCompetitionEnabled = isClassCompetitionEnabled;
         IsTeamSynergyEnabled = isTeamSynergyEnabled;
         IsBadgesEnabled = isBadgesEnabled;
+        RequireAuthenticCompletion = requireAuthenticCompletion;
     }
 
     protected override IEnumerable<object> GetIdComponents()

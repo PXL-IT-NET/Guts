@@ -120,6 +120,7 @@
         <app-course-gamification-hero
           [courseId]="courseId"
           [periodId]="periodId"
+          [config]="config"
           [classGroups]="classGroups"
           [profile]="profile"
           [readOnly]="userProfile.isTeacher()"
@@ -246,6 +247,7 @@
           [periodId]="periodId"
           (classesChanged)="onClassesChanged()"
           (configChanged)="onConfigChanged($event)"
+          (reclaimApplied)="onAuthenticityReclaimed()"
         ></app-course-gamification-admin>
       }
     }

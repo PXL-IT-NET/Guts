@@ -290,4 +290,122 @@ describe("CourseGamificationHeroComponent", () => {
     component.openSettings();
     expect(component.showSettingsModal).toBeFalse();
   });
+
+  it("should display retroactive XP adjustment notice only when present", () => {
+    expect(fixture.nativeElement.querySelector("#retroactiveXpAdjustmentAlert")).toBeNull();
+
+    component.profile = {
+      ...mockProfile,
+      retroactiveXpAdjustment: {
+        xpReclaimed: 150,
+        adjustedAt: "2026-12-08T08:00:00Z",
+      },
+    };
+    fixture.detectChanges();
+
+    const alert = fixture.nativeElement.querySelector("#retroactiveXpAdjustmentAlert");
+    expect(alert).toBeTruthy();
+    expect(alert.textContent).toContain("150 XP");
+  });
+
+  it("should open How XP & Badges Work modal from info button without exposing exact authenticity thresholds", () => {
+    component.config = {
+      courseId: 10,
+      isGamificationEnabled: true,
+      isWeeklyStreakEnabled: true,
+      isLeaderboardEnabled: true,
+      isClassCompetitionEnabled: true,
+      isTeamSynergyEnabled: true,
+      isBadgesEnabled: true,
+      requireAuthenticCompletion: true,
+    };
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector("#xpInfoModal")).toBeNull();
+    const infoBtn: HTMLButtonElement | null = fixture.nativeElement.querySelector("#openXpInfoModalBtn");
+    expect(infoBtn).toBeTruthy();
+    infoBtn?.click();
+    fixture.detectChanges();
+
+    const modal: HTMLElement | null = fixture.nativeElement.querySelector("#xpInfoModal");
+    expect(modal).toBeTruthy();
+    expect(modal?.textContent).toContain("How XP & Badges Work");
+    expect(modal?.textContent).toContain("+10 XP / test");
+    expect(modal?.textContent).toContain("Authentic Completion Bonus");
+    expect(modal?.textContent).toContain("Achievement Badges & Bonus XP");
+
+    const overtakeItem: HTMLElement | null = fixture.nativeElement.querySelector("#xpInfoOvertakeItem");
+    expect(overtakeItem).toBeTruthy();
+    expect(overtakeItem?.textContent).toContain("Overtaking in the Hall of Fame");
+    expect(overtakeItem?.textContent).toContain("+4 XP");
+    expect(overtakeItem?.textContent).toContain("+6 XP/day");
+    expect(overtakeItem?.textContent).toContain("new personal best rank");
+
+    const authSection: HTMLElement | null = fixture.nativeElement.querySelector("#xpInfoAuthenticSection");
+    expect(authSection).toBeTruthy();
+    const authText = authSection?.textContent ?? "";
+    expect(authText).toContain("When is an assignment completed authentically?");
+    expect(authText).toContain("before you start");
+    expect(authText).toContain("multiple test runs");
+    expect(authText).toContain("time investment");
+    expect(authText).not.toContain("5 min");
+    expect(authText).not.toContain("10 min");
+    expect(authText).not.toContain("2 runs");
+
+    // Hides authentic completion section and switches bonus labels when disabled in course config
+    component.config = { ...component.config, requireAuthenticCompletion: false };
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector("#xpInfoAuthenticSection")).toBeNull();
+    expect(fixture.nativeElement.querySelector("#xpInfoModal")?.textContent).not.toContain("Authentic Completion Bonus");
+    expect(fixture.nativeElement.querySelector("#xpInfoModal")?.textContent).toContain("Completion Bonus");
+
+    // Closes on Escape key
+    component.onEscapeKey();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector("#xpInfoModal")).toBeNull();
+
+    // Also renders in readOnly teacher perspective mode and closes via footer button
+    component.readOnly = true;
+    fixture.detectChanges();
+    const teacherInfoBtn: HTMLButtonElement | null = fixture.nativeElement.querySelector("#openXpInfoModalBtn");
+    expect(teacherInfoBtn).toBeTruthy();
+    teacherInfoBtn?.click();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector("#xpInfoModal")).toBeTruthy();
+
+    const closeBtn: HTMLButtonElement | null = fixture.nativeElement.querySelector("#closeXpInfoModalBtn");
+    closeBtn?.click();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector("#xpInfoModal")).toBeNull();
+  });
+
+  it("should show compact baseline tip at the bottom of Hero only when authentic completion is not disabled", () => {
+    component.config = null;
+    fixture.detectChanges();
+
+    const defaultTip: HTMLElement | null = fixture.nativeElement.querySelector("#heroBaselineTip");
+    expect(defaultTip).toBeTruthy();
+    const tipText = defaultTip?.textContent ?? "";
+    expect(tipText).toContain("Run all tests once before you start working on an exercise");
+    expect(tipText).not.toContain("10 min");
+    expect(tipText).not.toContain("2 runs");
+    expect(tipText).not.toContain("5 min");
+
+    component.config = {
+      courseId: 10,
+      isGamificationEnabled: true,
+      isWeeklyStreakEnabled: true,
+      isLeaderboardEnabled: true,
+      isClassCompetitionEnabled: true,
+      isTeamSynergyEnabled: true,
+      isBadgesEnabled: true,
+      requireAuthenticCompletion: true,
+    };
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector("#heroBaselineTip")).toBeTruthy();
+
+    component.config = { ...component.config, requireAuthenticCompletion: false };
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector("#heroBaselineTip")).toBeNull();
+  });
 });

@@ -13,7 +13,10 @@ using Guts.Domain.GamificationAggregate.Competitions;
 using Guts.Domain.GamificationAggregate.Configuration;
 using Guts.Domain.GamificationAggregate.Profiles;
 using Guts.Domain.PeriodAggregate;
+using Guts.Domain.ProjectTeamAggregate;
 using Guts.Domain.TestRunAggregate;
+using Guts.Domain.TopicAggregate;
+using Guts.Domain.TopicAggregate.ProjectAggregate;
 using Guts.Domain.ValueObjects;
 using Microsoft.Extensions.Logging;
 
@@ -30,6 +33,7 @@ public class GamificationService(
     IPeriodRepository periodRepository,
     IStudentCourseProfileFactory studentCourseProfileFactory,
     ICourseClassGroupFactory courseClassGroupFactory,
+    IAssignmentAuthenticityService assignmentAuthenticityService,
     ILogger<GamificationService> logger)
     : IGamificationService
 {
@@ -142,19 +146,32 @@ public class GamificationService(
         HashSet<int> allAssignmentTestIds)
     {
         bool allTestsOfAssignmentPassed = allAssignmentTestIds.Count > 0 && profile.HasPassedAllTests(allAssignmentTestIds);
-        if (allTestsOfAssignmentPassed)
+        if (!allTestsOfAssignmentPassed)
         {
-            int previousCompletions = await studentCourseProfileRepository.CountAssignmentCompletionsAsync(assignment.Id, courseId, periodId);
-            profile.AwardAssignmentBonus(assignment.Id, testRunDateTime, previousCompletions, config.IsBadgesEnabled);
-
-            var topicAssignments = await assignmentRepository.GetByTopicWithTests(assignment.TopicId);
-            var allTopicTestIds = topicAssignments.SelectMany(a => a.GetTestIds()).ToHashSet();
-            if (allTopicTestIds.Count > 0 && profile.HasPassedAllTests(allTopicTestIds))
-            {
-                profile.AwardChapterBonus(assignment.TopicId, testRunDateTime, config.IsBadgesEnabled);
-            }
+            return false;
         }
-        return allTestsOfAssignmentPassed;
+
+        if (!profile.HasCompletedAssignment(assignment.Id))
+        {
+            bool isAuthentic = !config.RequireAuthenticCompletion ||
+                (await assignmentAuthenticityService.EvaluateForAssignmentCompletionAsync(
+                    assignment, profile.UserId, allAssignmentTestIds, testRunDateTime)).IsAuthentic;
+
+            int previousCompletions = await studentCourseProfileRepository.CountAssignmentCompletionsAsync(assignment.Id, courseId, periodId);
+            profile.AwardAssignmentBonus(assignment.Id, testRunDateTime, previousCompletions, config.IsBadgesEnabled, isAuthentic);
+        }
+
+        var topicAssignments = await assignmentRepository.GetByTopicWithTests(assignment.TopicId);
+        var allTopicTestIds = topicAssignments.SelectMany(a => a.GetTestIds()).ToHashSet();
+        if (allTopicTestIds.Count > 0 && !profile.HasCompletedChapter(assignment.TopicId) && profile.HasPassedAllTests(allTopicTestIds))
+        {
+            bool isChapterAuthentic = !config.RequireAuthenticCompletion ||
+                topicAssignments.Where(a => a.GetTestIds().Count > 0).All(a => profile.HasCompletedAssignmentAuthentically(a.Id));
+
+            profile.AwardChapterBonus(assignment.TopicId, testRunDateTime, config.IsBadgesEnabled, isChapterAuthentic);
+        }
+
+        return true;
     }
 
     private async Task CheckTeamSynergyBonusAsync(
@@ -224,6 +241,13 @@ public class GamificationService(
 
         var previousVisit = profile.LastLeaderboardVisitDate;
         var recentGainsSummary = profile.GetRecentGainsSummary();
+        RetroactiveXpAdjustmentDto pendingAdjustment = profile.HasPendingRetroactiveXpAdjustment()
+            ? new RetroactiveXpAdjustmentDto
+            {
+                XpReclaimed = profile.LastRetroactiveXpAdjustmentAmount.Value,
+                AdjustedAt = profile.LastRetroactiveXpAdjustmentDate.Value
+            }
+            : null;
 
         var recentGains = new RecentXpGainDto
         {
@@ -249,6 +273,7 @@ public class GamificationService(
         var dto = MapToProfileDto(profile);
         dto.LastLeaderboardVisitDate = previousVisit;
         dto.RecentGains = recentGains;
+        dto.RetroactiveXpAdjustment = pendingAdjustment;
         return dto;
     }
 
@@ -309,7 +334,7 @@ public class GamificationService(
         return MapToProfileDto(profile);
     }
 
-    public async Task<IReadOnlyList<LeaderboardEntryDto>> GetWeeklySprintLeaderboardAsync(int courseId, int currentUserId, int? periodId = null)
+    public async Task<IReadOnlyList<LeaderboardEntryDto>> GetWeeklySprintLeaderboardAsync(int courseId, int currentUserId, int? periodId = null, bool isLector = false)
     {
         var config = await courseGamificationConfigRepository.GetByCourseIdAsync(courseId);
         if (config != null && !config.IsWeeklySprintActive)
@@ -336,7 +361,8 @@ public class GamificationService(
             Level = item.Profile.Level,
             WeeklyStreak = item.Profile.WeeklyStreak.CurrentStreak,
             GreenTestsCount = item.GreenTestsCount,
-            IsCurrentUser = item.Profile.UserId == currentUserId
+            IsCurrentUser = item.Profile.UserId == currentUserId,
+            NonAuthenticCompletionsCount = isLector ? item.Profile.NonAuthenticCompletionsCount : null
         }).ToList();
     }
 
@@ -360,7 +386,7 @@ public class GamificationService(
         var rankedEntries = HallOfFameLeague.DetermineStandings(optedInProfiles);
 
         int effectiveTargetUserId = isLector ? (perspectiveUserId ?? 0) : currentUserId;
-        var allEntries = BuildHallOfFameEntries(rankedEntries, effectiveTargetUserId);
+        var allEntries = BuildHallOfFameEntries(rankedEntries, effectiveTargetUserId, isLector);
         var tierCounts = allEntries
             .GroupBy(e => e.Tier)
             .ToDictionary(g => g.Key, g => g.Count());
@@ -392,7 +418,8 @@ public class GamificationService(
 
     private static List<LeaderboardEntryDto> BuildHallOfFameEntries(
         IReadOnlyList<HallOfFameStanding> rankedEntries,
-        int effectiveTargetUserId)
+        int effectiveTargetUserId,
+        bool isLector)
     {
         var allEntries = new List<LeaderboardEntryDto>(rankedEntries.Count);
 
@@ -415,7 +442,8 @@ public class GamificationService(
                 IsCurrentUser = profile.UserId == effectiveTargetUserId,
                 Tier = rankEntry.Tier,
                 TierName = tierMeta.Name,
-                TierIcon = tierMeta.Icon
+                TierIcon = tierMeta.Icon,
+                NonAuthenticCompletionsCount = isLector ? profile.NonAuthenticCompletionsCount : null
             });
         }
 
@@ -575,7 +603,8 @@ public class GamificationService(
             IsLeaderboardEnabled = config.IsLeaderboardEnabled,
             IsClassCompetitionEnabled = config.IsClassCompetitionEnabled,
             IsTeamSynergyEnabled = config.IsTeamSynergyEnabled,
-            IsBadgesEnabled = config.IsBadgesEnabled
+            IsBadgesEnabled = config.IsBadgesEnabled,
+            RequireAuthenticCompletion = config.RequireAuthenticCompletion
         };
     }
 
@@ -594,7 +623,8 @@ public class GamificationService(
                 configDto.IsLeaderboardEnabled,
                 configDto.IsClassCompetitionEnabled,
                 configDto.IsTeamSynergyEnabled,
-                configDto.IsBadgesEnabled);
+                configDto.IsBadgesEnabled,
+                configDto.RequireAuthenticCompletion);
             config = await courseGamificationConfigRepository.AddAsync(config);
         }
         else
@@ -605,7 +635,8 @@ public class GamificationService(
                 configDto.IsLeaderboardEnabled,
                 configDto.IsClassCompetitionEnabled,
                 configDto.IsTeamSynergyEnabled,
-                configDto.IsBadgesEnabled);
+                configDto.IsBadgesEnabled,
+                configDto.RequireAuthenticCompletion);
             config = await courseGamificationConfigRepository.UpdateAsync(config);
         }
 
@@ -617,7 +648,8 @@ public class GamificationService(
             IsLeaderboardEnabled = config.IsLeaderboardEnabled,
             IsClassCompetitionEnabled = config.IsClassCompetitionEnabled,
             IsTeamSynergyEnabled = config.IsTeamSynergyEnabled,
-            IsBadgesEnabled = config.IsBadgesEnabled
+            IsBadgesEnabled = config.IsBadgesEnabled,
+            RequireAuthenticCompletion = config.RequireAuthenticCompletion
         };
     }
 
@@ -845,6 +877,253 @@ public class GamificationService(
 
 
     public IReadOnlyList<Badge> GetBadgeMetadata() => Badge.All;
+
+    public Task<RetroactiveAuthenticityReclaimPreviewDto> PreviewRetroactiveAuthenticityReclaimAsync(int courseId, int? periodId = null)
+    {
+        return EvaluateRetroactiveAuthenticityAsync(courseId, periodId, apply: false);
+    }
+
+    public Task<RetroactiveAuthenticityReclaimPreviewDto> ApplyRetroactiveAuthenticityReclaimAsync(int courseId, int? periodId = null)
+    {
+        return EvaluateRetroactiveAuthenticityAsync(courseId, periodId, apply: true);
+    }
+
+    private async Task<RetroactiveAuthenticityReclaimPreviewDto> EvaluateRetroactiveAuthenticityAsync(
+        int courseId,
+        int? periodId,
+        bool apply)
+    {
+        IPeriod period = await periodRepository.GetPeriodAsync(periodId);
+        IReadOnlyList<ITopic> topics = await assignmentAuthenticityService.GetCourseTopicsWithAssignmentsAndTestsAsync(courseId, period.Id);
+        IReadOnlyList<StudentCourseProfile> profiles = await studentCourseProfileRepository.GetByCourseAndPeriodAsync(courseId, period.Id);
+
+        var auditContext = BuildAuthenticityAuditContext(topics);
+        var modifiedProfiles = new List<StudentCourseProfile>();
+        var studentImpacts = new List<RetroactiveAuthenticityStudentImpactDto>();
+        int totalAffectedAssignments = 0;
+        int totalAffectedChapters = 0;
+        int totalXpToReclaim = 0;
+        DateTime adjustmentTimestamp = DateTime.UtcNow;
+
+        foreach (StudentCourseProfile profile in profiles)
+        {
+            var impact = await EvaluateProfileRetroactiveImpactAsync(profile, auditContext, apply, adjustmentTimestamp);
+            if (impact == null)
+            {
+                continue;
+            }
+
+            if (apply)
+            {
+                modifiedProfiles.Add(profile);
+            }
+
+            studentImpacts.Add(impact);
+            totalAffectedAssignments += impact.AffectedAssignmentsCount;
+            totalAffectedChapters += impact.AffectedChaptersCount;
+            totalXpToReclaim += impact.XpToReclaim;
+        }
+
+        if (apply && modifiedProfiles.Count > 0)
+        {
+            await studentCourseProfileRepository.UpdateRangeAsync(modifiedProfiles);
+        }
+
+        return new RetroactiveAuthenticityReclaimPreviewDto
+        {
+            AffectedStudentsCount = studentImpacts.Count,
+            AffectedAssignmentsCount = totalAffectedAssignments,
+            AffectedChaptersCount = totalAffectedChapters,
+            TotalXpToReclaim = totalXpToReclaim,
+            Applied = apply,
+            StudentImpacts = studentImpacts.OrderByDescending(s => s.XpToReclaim).ThenBy(s => s.DisplayName).ToList()
+        };
+    }
+
+    private sealed class AuthenticityAuditContext(
+        Dictionary<int, (Assignment Assignment, bool IsProject, HashSet<int> TestIds)> assignmentsById,
+        Dictionary<int, List<int>> topicAssignmentIdsByTopicId)
+    {
+        public Dictionary<int, (Assignment Assignment, bool IsProject, HashSet<int> TestIds)> AssignmentsById { get; } = assignmentsById;
+        public Dictionary<int, List<int>> TopicAssignmentIdsByTopicId { get; } = topicAssignmentIdsByTopicId;
+        public Dictionary<(int AssignmentId, int TeamId), bool> TeamAuthenticityCache { get; } = new();
+        public Dictionary<int, IReadOnlyList<IProjectTeam>> UserTeamsCache { get; } = new();
+    }
+
+    private static AuthenticityAuditContext BuildAuthenticityAuditContext(IReadOnlyList<ITopic> topics)
+    {
+        var assignmentsById = new Dictionary<int, (Assignment, bool, HashSet<int>)>();
+        var topicAssignmentIdsByTopicId = new Dictionary<int, List<int>>();
+
+        foreach (ITopic topic in topics ?? Array.Empty<ITopic>())
+        {
+            bool isProject = topic is Project;
+            var topicAssignmentIds = new List<int>();
+            foreach (Assignment assignment in topic.Assignments ?? Array.Empty<Assignment>())
+            {
+                HashSet<int> testIds = assignment.GetTestIds();
+                if (testIds.Count > 0)
+                {
+                    assignmentsById[assignment.Id] = (assignment, isProject, testIds);
+                    topicAssignmentIds.Add(assignment.Id);
+                }
+            }
+
+            topicAssignmentIdsByTopicId[topic.Id] = topicAssignmentIds;
+        }
+
+        return new AuthenticityAuditContext(assignmentsById, topicAssignmentIdsByTopicId);
+    }
+
+    private async Task<RetroactiveAuthenticityStudentImpactDto> EvaluateProfileRetroactiveImpactAsync(
+        StudentCourseProfile profile,
+        AuthenticityAuditContext context,
+        bool apply,
+        DateTime adjustmentTimestamp)
+    {
+        var positiveAssignmentIds = profile.Events
+            .Where(e => e.EventType == GamificationEventType.AssignmentCompleted && e.XpEarned > 0)
+            .Select(e => e.TargetId)
+            .Distinct()
+            .ToList();
+
+        var positiveTopicIds = profile.Events
+            .Where(e => e.EventType == GamificationEventType.ChapterCompleted && e.XpEarned > 0)
+            .Select(e => e.TargetId)
+            .Distinct()
+            .ToList();
+
+        if (positiveAssignmentIds.Count == 0 && positiveTopicIds.Count == 0)
+        {
+            return null;
+        }
+
+        var nonAuthenticAssignmentIds = await FindNonAuthenticAssignmentsAsync(profile, positiveAssignmentIds, context);
+        var nonAuthenticTopicIds = FindNonAuthenticTopics(profile, positiveTopicIds, nonAuthenticAssignmentIds, context);
+
+        if (nonAuthenticAssignmentIds.Count == 0 && nonAuthenticTopicIds.Count == 0)
+        {
+            return null;
+        }
+
+        int xpToReclaim = apply
+            ? profile.ReclaimNonAuthenticCompletionXp(nonAuthenticAssignmentIds, nonAuthenticTopicIds, adjustmentTimestamp)
+            : CalculateXpToReclaim(profile, nonAuthenticAssignmentIds, nonAuthenticTopicIds);
+
+        if (xpToReclaim <= 0)
+        {
+            return null;
+        }
+
+        return new RetroactiveAuthenticityStudentImpactDto
+        {
+            UserId = profile.UserId,
+            DisplayName = profile.GetDisplayName(),
+            AffectedAssignmentsCount = nonAuthenticAssignmentIds.Count,
+            AffectedChaptersCount = nonAuthenticTopicIds.Count,
+            XpToReclaim = xpToReclaim
+        };
+    }
+
+    private async Task<HashSet<int>> FindNonAuthenticAssignmentsAsync(
+        StudentCourseProfile profile,
+        IReadOnlyList<int> positiveAssignmentIds,
+        AuthenticityAuditContext context)
+    {
+        var nonAuthentic = new HashSet<int>();
+
+        foreach (int assignmentId in positiveAssignmentIds)
+        {
+            if (!context.AssignmentsById.TryGetValue(assignmentId, out var meta))
+            {
+                continue;
+            }
+
+            bool isAuthentic = await IsAssignmentAuthenticForUserAsync(profile.UserId, meta.Assignment, meta.IsProject, meta.TestIds, context);
+            if (!isAuthentic)
+            {
+                nonAuthentic.Add(assignmentId);
+            }
+        }
+
+        return nonAuthentic;
+    }
+
+    private async Task<bool> IsAssignmentAuthenticForUserAsync(
+        int userId,
+        Assignment assignment,
+        bool isProject,
+        HashSet<int> testIds,
+        AuthenticityAuditContext context)
+    {
+        if (isProject)
+        {
+            if (!context.UserTeamsCache.TryGetValue(userId, out IReadOnlyList<IProjectTeam> userTeams))
+            {
+                userTeams = await projectTeamRepository.GetByUserAsync(userId) ?? Array.Empty<IProjectTeam>();
+                context.UserTeamsCache[userId] = userTeams;
+            }
+
+            IProjectTeam team = userTeams.FirstOrDefault(t => t.ProjectId == assignment.TopicId);
+            if (team != null)
+            {
+                if (!context.TeamAuthenticityCache.TryGetValue((assignment.Id, team.Id), out bool cachedTeamAuthentic))
+                {
+                    var assessment = await assignmentAuthenticityService.EvaluateForTeamAsync(assignment.Id, team.Id, testIds);
+                    cachedTeamAuthentic = assessment.IsAuthentic;
+                    context.TeamAuthenticityCache[(assignment.Id, team.Id)] = cachedTeamAuthentic;
+                }
+
+                return cachedTeamAuthentic;
+            }
+        }
+
+        var userAssessment = await assignmentAuthenticityService.EvaluateForUserAsync(assignment.Id, userId, testIds);
+        return userAssessment.IsAuthentic;
+    }
+
+    private static HashSet<int> FindNonAuthenticTopics(
+        StudentCourseProfile profile,
+        IReadOnlyList<int> positiveTopicIds,
+        HashSet<int> nonAuthenticAssignmentIds,
+        AuthenticityAuditContext context)
+    {
+        var nonAuthenticTopics = new HashSet<int>();
+
+        foreach (int topicId in positiveTopicIds)
+        {
+            if (!context.TopicAssignmentIdsByTopicId.TryGetValue(topicId, out List<int> topicAssignmentIds))
+            {
+                continue;
+            }
+
+            bool hasNonAuthenticAssignment = topicAssignmentIds.Any(id =>
+                nonAuthenticAssignmentIds.Contains(id) ||
+                profile.Events.Any(e => e.EventType == GamificationEventType.AssignmentCompleted && e.TargetId == id && e.XpEarned == 0));
+
+            if (hasNonAuthenticAssignment)
+            {
+                nonAuthenticTopics.Add(topicId);
+            }
+        }
+
+        return nonAuthenticTopics;
+    }
+
+    private static int CalculateXpToReclaim(
+        StudentCourseProfile profile,
+        HashSet<int> nonAuthenticAssignmentIds,
+        HashSet<int> nonAuthenticTopicIds)
+    {
+        return profile.Events
+            .Where(e => e.XpEarned > 0 &&
+                        (((e.EventType == GamificationEventType.AssignmentCompleted ||
+                           e.EventType == GamificationEventType.AssignmentCompletedQuickly) &&
+                          nonAuthenticAssignmentIds.Contains(e.TargetId)) ||
+                         (e.EventType == GamificationEventType.ChapterCompleted &&
+                          nonAuthenticTopicIds.Contains(e.TargetId))))
+            .Sum(e => e.XpEarned);
+    }
 
     private static StudentGamificationProfileDto MapToProfileDto(StudentCourseProfile profile)
     {

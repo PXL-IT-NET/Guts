@@ -40,6 +40,9 @@ public class StudentCourseProfile : AggregateRoot
     public DateTime? LastXpEarnedAt { get; private set; }
     public int? BestHallOfFameRank { get; private set; }
     public HallOfFameTier? BestHallOfFameTier { get; private set; }
+    public int NonAuthenticCompletionsCount { get; private set; }
+    public int? LastRetroactiveXpAdjustmentAmount { get; private set; }
+    public DateTime? LastRetroactiveXpAdjustmentDate { get; private set; }
 
     public virtual IReadOnlyCollection<StudentBadge> Badges => _badges;
     public virtual IReadOnlyCollection<GamificationEvent> Events => _events;
@@ -208,7 +211,12 @@ public class StudentCourseProfile : AggregateRoot
         }
     }
 
-    public bool AwardAssignmentBonus(int assignmentId, DateTime timestamp, int? previousCompletionsCount = null, bool isBadgesEnabled = true)
+    public bool AwardAssignmentBonus(
+        int assignmentId,
+        DateTime timestamp,
+        int? previousCompletionsCount = null,
+        bool isBadgesEnabled = true,
+        bool isAuthentic = true)
     {
         bool alreadyAwarded = Events.Any(e => e.EventType == GamificationEventType.AssignmentCompleted && e.TargetId == assignmentId);
         if (alreadyAwarded)
@@ -216,49 +224,80 @@ public class StudentCourseProfile : AggregateRoot
             return false;
         }
 
-        const int xp = 50;
-        TotalXp += xp;
-        LastXpEarnedAt = timestamp;
+        int xp = isAuthentic ? 50 : 0;
+        if (xp > 0)
+        {
+            TotalXp += xp;
+            LastXpEarnedAt = timestamp;
+        }
+        else
+        {
+            NonAuthenticCompletionsCount++;
+        }
+
         _events.Add(new GamificationEvent(Id, GamificationEventType.AssignmentCompleted, assignmentId, xp, timestamp));
 
         if (isBadgesEnabled)
         {
-            AwardBadge(Badge.FirstVictory, timestamp);
-
-            int completedAssignmentsCount = Events.Count(e => e.EventType == GamificationEventType.AssignmentCompleted);
-            if (completedAssignmentsCount >= 5)
-            {
-                AwardBadge(Badge.HighFive, timestamp);
-            }
+            AwardAssignmentCompletionBadges(timestamp);
         }
 
-        if (previousCompletionsCount.HasValue && previousCompletionsCount.Value >= 0)
-        {
-            int quickBonusXp = previousCompletionsCount.Value switch
-            {
-                0 => 50, // 1st student to complete
-                1 => 40, // 2nd student to complete
-                2 => 30, // 3rd student to complete
-                >= 3 and <= 9 => 20, // 4th to 10th student to complete
-                _ => 0
-            };
-
-            if (quickBonusXp > 0)
-            {
-                TotalXp += quickBonusXp;
-                LastXpEarnedAt = timestamp;
-                _events.Add(new GamificationEvent(Id, GamificationEventType.AssignmentCompletedQuickly, assignmentId, quickBonusXp, timestamp));
-                if (isBadgesEnabled)
-                {
-                    AwardBadge(Badge.SpeedDemon, timestamp);
-                }
-            }
-        }
+        EvaluateQuickCompletionBonus(assignmentId, timestamp, previousCompletionsCount, isBadgesEnabled, isAuthentic);
 
         return true;
     }
 
-    public bool AwardChapterBonus(int chapterId, DateTime timestamp, bool isBadgesEnabled = true)
+    private void AwardAssignmentCompletionBadges(DateTime timestamp)
+    {
+        AwardBadge(Badge.FirstVictory, timestamp);
+
+        int completedAssignmentsCount = Events.Count(e => e.EventType == GamificationEventType.AssignmentCompleted);
+        if (completedAssignmentsCount >= 5)
+        {
+            AwardBadge(Badge.HighFive, timestamp);
+        }
+    }
+
+    private void EvaluateQuickCompletionBonus(
+        int assignmentId,
+        DateTime timestamp,
+        int? previousCompletionsCount,
+        bool isBadgesEnabled,
+        bool isAuthentic)
+    {
+        if (!previousCompletionsCount.HasValue || previousCompletionsCount.Value < 0)
+        {
+            return;
+        }
+
+        int quickBonusXp = previousCompletionsCount.Value switch
+        {
+            0 => 50, // 1st student to complete
+            1 => 40, // 2nd student to complete
+            2 => 30, // 3rd student to complete
+            >= 3 and <= 9 => 20, // 4th to 10th student to complete
+            _ => 0
+        };
+
+        if (quickBonusXp <= 0)
+        {
+            return;
+        }
+
+        if (isAuthentic)
+        {
+            TotalXp += quickBonusXp;
+            LastXpEarnedAt = timestamp;
+            _events.Add(new GamificationEvent(Id, GamificationEventType.AssignmentCompletedQuickly, assignmentId, quickBonusXp, timestamp));
+        }
+
+        if (isBadgesEnabled)
+        {
+            AwardBadge(Badge.SpeedDemon, timestamp);
+        }
+    }
+
+    public bool AwardChapterBonus(int chapterId, DateTime timestamp, bool isBadgesEnabled = true, bool isAuthentic = true)
     {
         bool alreadyAwarded = Events.Any(e => e.EventType == GamificationEventType.ChapterCompleted && e.TargetId == chapterId);
         if (alreadyAwarded)
@@ -266,9 +305,13 @@ public class StudentCourseProfile : AggregateRoot
             return false;
         }
 
-        const int xp = 100;
-        TotalXp += xp;
-        LastXpEarnedAt = timestamp;
+        int xp = isAuthentic ? 100 : 0;
+        if (xp > 0)
+        {
+            TotalXp += xp;
+            LastXpEarnedAt = timestamp;
+        }
+
         _events.Add(new GamificationEvent(Id, GamificationEventType.ChapterCompleted, chapterId, xp, timestamp));
         if (isBadgesEnabled)
         {
@@ -347,9 +390,75 @@ public class StudentCourseProfile : AggregateRoot
         return _events.Any(e => e.EventType == GamificationEventType.AssignmentCompleted && e.TargetId == assignmentId);
     }
 
+    public bool HasCompletedAssignmentAuthentically(int assignmentId)
+    {
+        return _events.Any(e =>
+            e.EventType == GamificationEventType.AssignmentCompleted &&
+            e.TargetId == assignmentId &&
+            e.XpEarned > 0);
+    }
+
     public bool HasCompletedChapter(int chapterId)
     {
         return _events.Any(e => e.EventType == GamificationEventType.ChapterCompleted && e.TargetId == chapterId);
+    }
+
+    public bool HasPendingRetroactiveXpAdjustment()
+    {
+        return LastRetroactiveXpAdjustmentAmount.GetValueOrDefault() > 0 &&
+               LastRetroactiveXpAdjustmentDate.HasValue &&
+               (!LastLeaderboardVisitDate.HasValue || LastRetroactiveXpAdjustmentDate.Value > LastLeaderboardVisitDate.Value);
+    }
+
+    public int ReclaimNonAuthenticCompletionXp(
+        IReadOnlySet<int> nonAuthenticAssignmentIds,
+        IReadOnlySet<int> nonAuthenticTopicIds,
+        DateTime adjustmentTimestamp)
+    {
+        nonAuthenticAssignmentIds ??= new HashSet<int>();
+        nonAuthenticTopicIds ??= new HashSet<int>();
+
+        int reclaimedXp = 0;
+
+        foreach (GamificationEvent evt in _events)
+        {
+            if (evt.XpEarned <= 0)
+            {
+                continue;
+            }
+
+            bool isTargetEvent =
+                ((evt.EventType == GamificationEventType.AssignmentCompleted ||
+                  evt.EventType == GamificationEventType.AssignmentCompletedQuickly) &&
+                 nonAuthenticAssignmentIds.Contains(evt.TargetId)) ||
+                (evt.EventType == GamificationEventType.ChapterCompleted &&
+                 nonAuthenticTopicIds.Contains(evt.TargetId));
+
+            if (isTargetEvent)
+            {
+                reclaimedXp += evt.XpEarned;
+                evt.ZeroOutXp();
+            }
+        }
+
+        if (reclaimedXp > 0)
+        {
+            TotalXp = Math.Max(0, TotalXp - reclaimedXp);
+            LastXpEarnedAt = _events
+                .Where(e => e.XpEarned > 0)
+                .Select(e => (DateTime?)e.CreatedAt)
+                .Max();
+
+            LastRetroactiveXpAdjustmentAmount = HasPendingRetroactiveXpAdjustment()
+                ? LastRetroactiveXpAdjustmentAmount + reclaimedXp
+                : reclaimedXp;
+            LastRetroactiveXpAdjustmentDate = adjustmentTimestamp;
+        }
+
+        NonAuthenticCompletionsCount = _events.Count(e =>
+            e.EventType == GamificationEventType.AssignmentCompleted && e.XpEarned == 0);
+
+        return reclaimedXp;
     }
 
     internal void AddEvent(GamificationEvent @event)

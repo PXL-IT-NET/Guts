@@ -24,6 +24,11 @@ export interface IRecentXpGainModel {
   events: IRecentXpEventModel[];
 }
 
+export interface IRetroactiveXpAdjustmentModel {
+  xpReclaimed: number;
+  adjustedAt: string;
+}
+
 export interface IStudentGamificationProfileModel {
   userId: number;
   firstName?: string;
@@ -45,6 +50,7 @@ export interface IStudentGamificationProfileModel {
   totalGreenTests: number;
   lastLeaderboardVisitDate?: string | null;
   recentGains?: IRecentXpGainModel | null;
+  retroactiveXpAdjustment?: IRetroactiveXpAdjustmentModel | null;
   earnedBadges: IStudentBadgeModel[];
 }
 
@@ -62,6 +68,7 @@ export interface ILeaderboardEntryModel {
   tier?: number;
   tierName?: string;
   tierIcon?: string;
+  nonAuthenticCompletionsCount?: number | null;
 }
 
 export interface IHallOfFameTierModel {
@@ -125,6 +132,24 @@ export interface ICourseGamificationConfigModel {
   isClassCompetitionEnabled: boolean;
   isTeamSynergyEnabled: boolean;
   isBadgesEnabled: boolean;
+  requireAuthenticCompletion?: boolean;
+}
+
+export interface IRetroactiveAuthenticityStudentImpactModel {
+  userId: number;
+  displayName: string;
+  affectedAssignmentsCount: number;
+  affectedChaptersCount: number;
+  xpToReclaim: number;
+}
+
+export interface IRetroactiveAuthenticityReclaimPreviewModel {
+  affectedStudentsCount: number;
+  affectedAssignmentsCount: number;
+  affectedChaptersCount: number;
+  totalXpToReclaim: number;
+  applied: boolean;
+  studentImpacts: IRetroactiveAuthenticityStudentImpactModel[];
 }
 
 export interface ICourseClassGroupModel {

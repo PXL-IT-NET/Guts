@@ -635,4 +635,60 @@ public class AssignmentControllerTests
             service => service.GetTimelineForTeamAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<DateTime?>()),
             Times.Never);
     }
+
+    [Test]
+    public async Task GetAssignmentResultsForUser_CompletedAssignment_HidesDiagnosticsForStudentAndExposesForLector()
+    {
+        var assignment = new AssignmentBuilder().WithId().Build();
+        var test1 = new Guts.Domain.TestAggregate.Test { Id = 1, TestName = "T1" };
+        assignment.LoadTests((List<Guts.Domain.TestAggregate.Test>)[test1]);
+
+        var resultsDto = new AssignmentResultDto
+        {
+            AssignmentId = assignment.Id,
+            TestResults = [new TestResult { TestId = 1, Passed = true }]
+        };
+        var assessment = new Guts.Domain.GamificationAggregate.AssignmentAuthenticityAssessment(
+            IsCompleted: true,
+            IsAuthentic: false,
+            CodeChangeRunsCount: 1,
+            ProgressRunsCount: 1,
+            ElapsedTime: TimeSpan.FromMinutes(2),
+            FirstActivityUtc: DateTime.UtcNow.AddMinutes(-2),
+            FirstCompletionUtc: DateTime.UtcNow,
+            UsedFallbackProgressCount: false);
+
+        _assignmentRepositoryMock.Setup(r => r.GetSingleWithTestsAndCourseAsync(assignment.Id)).ReturnsAsync(assignment);
+        _assignmentServiceMock.Setup(s => s.GetResultsForUserAsync(assignment.Id, 10, null)).ReturnsAsync(resultsDto);
+        _assignmentServiceMock.Setup(s => s.GetUserTestRunInfoForAssignment(assignment.Id, 10, null)).ReturnsAsync(new AssignmentTestRunInfoDto());
+        _solutionFileRepositoryMock.Setup(r => r.GetAllLatestOfAssignmentForUserAsync(assignment.Id, 10, null)).ReturnsAsync([]);
+        _assignmentConverterMock
+            .Setup(c => c.ToAssignmentDetailModel(assignment, It.IsAny<AssignmentTestRunInfoDto>(), resultsDto.TestResults, It.IsAny<IList<SolutionFile>>()))
+            .Returns(() => new AssignmentDetailModel());
+        _assignmentServiceMock
+            .Setup(s => s.EvaluateAuthenticityForUserAsync(assignment.Id, 10, It.IsAny<IReadOnlySet<int>>(), null))
+            .ReturnsAsync(assessment);
+
+        // Student view: diagnostics must be stripped
+        _controller.ControllerContext = new ControllerContextBuilder().WithUser("10").WithRole(Role.Constants.Student).Build();
+        var studentOk = await _controller.GetAssignmentResultsForUser(assignment.Id, 10, null) as OkObjectResult;
+        var studentModel = studentOk?.Value as AssignmentDetailModel;
+        Assert.That(studentModel?.Authenticity, Is.Not.Null);
+        Assert.That(studentModel.Authenticity.IsCompleted, Is.True);
+        Assert.That(studentModel.Authenticity.IsAuthentic, Is.False);
+        Assert.That(studentModel.Authenticity.CodeChangeRunsCount, Is.Null);
+        Assert.That(studentModel.Authenticity.ProgressRunsCount, Is.Null);
+        Assert.That(studentModel.Authenticity.ElapsedMinutes, Is.Null);
+        Assert.That(studentModel.Authenticity.UsedFallbackProgressCount, Is.Null);
+
+        // Lector view: diagnostics populated
+        _controller.ControllerContext = new ControllerContextBuilder().WithUser("99").WithRole(Role.Constants.Lector).Build();
+        var lectorOk = await _controller.GetAssignmentResultsForUser(assignment.Id, 10, null) as OkObjectResult;
+        var lectorModel = lectorOk?.Value as AssignmentDetailModel;
+        Assert.That(lectorModel?.Authenticity, Is.Not.Null);
+        Assert.That(lectorModel.Authenticity.CodeChangeRunsCount, Is.EqualTo(1));
+        Assert.That(lectorModel.Authenticity.ProgressRunsCount, Is.EqualTo(1));
+        Assert.That(lectorModel.Authenticity.ElapsedMinutes, Is.EqualTo(2));
+        Assert.That(lectorModel.Authenticity.UsedFallbackProgressCount, Is.False);
+    }
 }

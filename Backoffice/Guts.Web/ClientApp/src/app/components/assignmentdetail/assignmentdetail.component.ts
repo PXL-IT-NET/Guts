@@ -93,6 +93,24 @@ export class AssignmentDetailComponent implements OnChanges {
     return point ? formatDateTime(point.createDateTimeUtc) : "";
   }
 
+  public get showAuthenticityBadge(): boolean {
+    return !!this.model.authenticity?.isCompleted;
+  }
+
+  public get hasAuthenticityDiagnostics(): boolean {
+    const auth = this.model.authenticity;
+    return !!auth && (auth.codeChangeRunsCount != null || auth.progressRunsCount != null);
+  }
+
+  public get authenticityMetricLabel(): string {
+    const auth = this.model.authenticity;
+    if (!auth) {
+      return "";
+    }
+    const count = auth.progressRunsCount ?? 0;
+    return `${count} ${count === 1 ? "progress run" : "progress runs"}`;
+  }
+
   ngOnChanges(_changes: SimpleChanges) {
     if (this.assignmentId > 0 && (this.userId > 0 || this.teamId > 0)) {
       this.loadAssignment();

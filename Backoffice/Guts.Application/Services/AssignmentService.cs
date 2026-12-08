@@ -6,6 +6,7 @@ using Guts.Application.Converters;
 using Guts.Application.Dtos;
 using Guts.Application.Repositories;
 using Guts.Domain.AssignmentAggregate;
+using Guts.Domain.GamificationAggregate;
 using Guts.Domain.TestAggregate;
 using Guts.Domain.TestRunAggregate;
 using Guts.Domain.TopicAggregate;
@@ -170,6 +171,34 @@ internal class AssignmentService(
 
         IReadOnlyList<TestRunTimelinePoint> points = TestRunTimelineBuilder.Build(runs, fileModifyTimes, totalTestsCount);
         return new AssignmentTimelineDto(assignmentId, totalTestsCount, points);
+    }
+
+    public async Task<AssignmentAuthenticityAssessment> EvaluateAuthenticityForUserAsync(
+        int assignmentId,
+        int userId,
+        IReadOnlySet<int> assignmentTestIds,
+        DateTime? dateUtc)
+    {
+        IReadOnlyList<TestRunSnapshot> runs =
+            await testRunRepository.GetUserTestRunSnapshotsForAssignmentAsync(assignmentId, userId, dateUtc);
+        IReadOnlyList<DateTime> fileModifyTimes =
+            await solutionFileRepository.GetModifyDateTimesForUserAsync(assignmentId, userId, dateUtc);
+
+        return AssignmentAuthenticityPolicy.Evaluate(runs, fileModifyTimes, assignmentTestIds);
+    }
+
+    public async Task<AssignmentAuthenticityAssessment> EvaluateAuthenticityForTeamAsync(
+        int assignmentId,
+        int teamId,
+        IReadOnlySet<int> assignmentTestIds,
+        DateTime? dateUtc)
+    {
+        IReadOnlyList<TestRunSnapshot> runs =
+            await testRunRepository.GetTeamTestRunSnapshotsForAssignmentAsync(assignmentId, teamId, dateUtc);
+        IReadOnlyList<DateTime> fileModifyTimes =
+            await solutionFileRepository.GetModifyDateTimesForTeamAsync(assignmentId, teamId, dateUtc);
+
+        return AssignmentAuthenticityPolicy.Evaluate(runs, fileModifyTimes, assignmentTestIds);
     }
 
     private static AssignmentTestRunInfoDto ConstructTestRunInfoFromTestRuns(IList<TestRun> testRuns)

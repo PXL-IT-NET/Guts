@@ -90,6 +90,7 @@ internal class StudentCourseProfileDbRepository : BaseDbRepository<StudentCourse
         return await _context.GamificationEvents
             .CountAsync(ge => ge.EventType == GamificationEventType.AssignmentCompleted &&
                               ge.TargetId == assignmentId &&
+                              ge.XpEarned > 0 &&
                               ge.StudentCourseProfile.CourseId == courseId &&
                               ge.StudentCourseProfile.PeriodId == periodId &&
                               !lectorUserIds.Contains(ge.StudentCourseProfile.UserId));

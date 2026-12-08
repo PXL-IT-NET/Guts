@@ -173,4 +173,33 @@ describe("CourseGamificationSprintComponent", () => {
     expect(getHeaderTexts()).toContain("Class");
     expect(fixture.nativeElement.querySelector("tbody").textContent).toContain("1TIN-A");
   });
+
+  it("should render non-authentic badge only when nonAuthenticCompletionsCount > 0", () => {
+    expect(
+      fixture.nativeElement.querySelectorAll('[data-testid="sprint-non-authentic-badge"]'),
+    ).toHaveSize(0);
+
+    gamificationServiceSpy.getWeeklySprint.and.returnValue(
+      of(
+        GetResult.success([
+          { ...mockWeekly[0], nonAuthenticCompletionsCount: 3 },
+        ]),
+      ),
+    );
+    component.isTeacher = true;
+    component.loadSprint();
+    fixture.detectChanges();
+
+    const badges = fixture.nativeElement.querySelectorAll(
+      '[data-testid="sprint-non-authentic-badge"]',
+    );
+    expect(badges).toHaveSize(1);
+    expect(badges[0].textContent).toContain("3");
+
+    component.isTeacher = false;
+    fixture.detectChanges();
+    expect(
+      fixture.nativeElement.querySelectorAll('[data-testid="sprint-non-authentic-badge"]'),
+    ).toHaveSize(0);
+  });
 });

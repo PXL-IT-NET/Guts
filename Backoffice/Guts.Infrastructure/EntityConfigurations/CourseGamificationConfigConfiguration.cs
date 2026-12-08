@@ -14,5 +14,6 @@ internal class CourseGamificationConfigConfiguration : IEntityTypeConfiguration<
         builder.HasIndex(cgc => cgc.CourseId).IsUnique();
 
         builder.Property(cgc => cgc.IsGamificationEnabled).HasDefaultValue(false);
+        builder.Property(cgc => cgc.RequireAuthenticCompletion).HasDefaultValue(true);
     }
 }

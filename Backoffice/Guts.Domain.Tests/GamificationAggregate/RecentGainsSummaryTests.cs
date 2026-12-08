@@ -102,11 +102,11 @@ public class RecentGainsSummaryTests
 
         // Order: t3, then t2, then t1
         Assert.That(summary.Gains[0].CreatedAt, Is.EqualTo(t3));
-        Assert.That(summary.Gains[0].Description, Is.EqualTo("Completed assignment bonus"));
+        Assert.That(summary.Gains[0].Description, Is.EqualTo("Authentic completion bonus"));
         Assert.That(summary.Gains[0].XpEarned, Is.EqualTo(50));
 
         Assert.That(summary.Gains[1].CreatedAt, Is.EqualTo(t2));
-        Assert.That(summary.Gains[1].Description, Is.EqualTo("Completed chapter bonus"));
+        Assert.That(summary.Gains[1].Description, Is.EqualTo("Authentic chapter bonus"));
         Assert.That(summary.Gains[1].XpEarned, Is.EqualTo(100));
 
         Assert.That(summary.Gains[2].CreatedAt, Is.EqualTo(t1));
@@ -138,5 +138,21 @@ public class RecentGainsSummaryTests
         Assert.That(summary.Gains[1].Description, Is.EqualTo("Earned badge: First Spark"));
         Assert.That(summary.Gains[1].XpEarned, Is.EqualTo(20));
         Assert.That(summary.Gains[1].CreatedAt, Is.EqualTo(t1));
+    }
+
+    [Test]
+    public void Constructor_ZeroXpCompletionBonuses_AreExcludedFromGains()
+    {
+        var t1 = new DateTime(2026, 3, 1, 10, 0, 0, DateTimeKind.Utc);
+        var events = new List<GamificationEvent>
+        {
+            new() { EventType = GamificationEventType.AssignmentCompleted, XpEarned = 0, CreatedAt = t1, TargetId = 10 },
+            new() { EventType = GamificationEventType.ChapterCompleted, XpEarned = 0, CreatedAt = t1, TargetId = 20 }
+        };
+
+        var summary = new RecentGainsSummary(null, events);
+
+        Assert.That(summary.TotalXpGained, Is.EqualTo(0));
+        Assert.That(summary.Gains, Is.Empty);
     }
 }

@@ -219,4 +219,224 @@ test.describe("Course Gamification (Feature 002)", () => {
     await expect(ironWillCard).toContainText("+100 XP");
     await expect(ironWillCard).toContainText("Locked");
   });
+
+  test("student opens How XP & Badges Work modal from hero info icon and sees retroactive XP notice without exact thresholds", async ({
+    studentPage,
+  }) => {
+    await setupGamificationApiMocks(studentPage, {
+      enabled: true,
+      isTeacher: false,
+      requireAuthenticCompletion: true,
+      retroactiveXpAdjustment: {
+        xpReclaimed: 150,
+        adjustedAt: "2026-12-08T08:00:00Z",
+      },
+    });
+
+    const gamificationPage = new CourseGamificationPage(studentPage);
+    await gamificationPage.goto(1);
+
+    // One-time retroactive XP notice alert in hero card
+    await expect(gamificationPage.retroactiveXpAdjustmentAlert).toBeVisible();
+    await expect(gamificationPage.retroactiveXpAdjustmentAlert).toContainText("150 XP");
+
+    // No separate info bar taking up vertical space outside hero card
+    await expect(studentPage.locator("#authenticCompletionInfoBar")).toHaveCount(0);
+
+    // Compact baseline tip at the bottom of the Hero card
+    await expect(gamificationPage.heroBaselineTip).toBeVisible();
+    await expect(gamificationPage.heroBaselineTip).toContainText(
+      "Run all tests once before you start working on an exercise",
+    );
+    await expect(gamificationPage.heroBaselineTip).not.toContainText("10 min");
+    await expect(gamificationPage.heroBaselineTip).not.toContainText("2 runs");
+
+    // Info icon button in Hero card opens general XP & badges + authentic completion modal
+    await expect(gamificationPage.openXpInfoModalBtn).toBeVisible();
+    await gamificationPage.openXpInfoModalBtn.click();
+
+    await expect(gamificationPage.xpInfoModal).toBeVisible();
+    await expect(gamificationPage.xpInfoModal).toContainText("How XP & Badges Work");
+    await expect(gamificationPage.xpInfoModal).toContainText("+10 XP / test");
+    await expect(gamificationPage.xpInfoModal).toContainText("Overtaking in the Hall of Fame");
+    await expect(gamificationPage.xpInfoModal).toContainText("+6 XP/day");
+    await expect(gamificationPage.xpInfoModal).toContainText("Achievement Badges & Bonus XP");
+    await expect(gamificationPage.xpInfoAuthenticSection).toBeVisible();
+    await expect(gamificationPage.xpInfoAuthenticSection).toContainText(
+      "When is an assignment completed authentically?",
+    );
+    await expect(gamificationPage.xpInfoAuthenticSection).toContainText("before you start");
+    await expect(gamificationPage.xpInfoAuthenticSection).toContainText("multiple test runs");
+    await expect(gamificationPage.xpInfoAuthenticSection).toContainText("time investment");
+    await expect(gamificationPage.xpInfoModal).not.toContainText("5 min");
+    await expect(gamificationPage.xpInfoModal).not.toContainText("10 min");
+    await expect(gamificationPage.xpInfoModal).not.toContainText("2 runs");
+
+    await gamificationPage.closeXpInfoModalBtn.click();
+    await expect(gamificationPage.xpInfoModal).toHaveCount(0);
+
+    // Re-open and close with Escape key
+    await gamificationPage.openXpInfoModalBtn.click();
+    await expect(gamificationPage.xpInfoModal).toBeVisible();
+    await studentPage.keyboard.press("Escape");
+    await expect(gamificationPage.xpInfoModal).toHaveCount(0);
+
+    // Non-authentic badges must NOT appear for students
+    await expect(gamificationPage.sprintNonAuthenticBadges).toHaveCount(0);
+    await gamificationPage.tabHallOfFame.click();
+    await expect(gamificationPage.hofNonAuthenticBadges).toHaveCount(0);
+  });
+
+  test("How XP & Badges Work modal shows authentic completion bonuses and tip when requireAuthenticCompletion is true", async ({
+    studentPage,
+  }) => {
+    await setupGamificationApiMocks(studentPage, {
+      enabled: true,
+      isTeacher: false,
+      requireAuthenticCompletion: true,
+    });
+
+    const gamificationPage = new CourseGamificationPage(studentPage);
+    await gamificationPage.goto(1);
+
+    await gamificationPage.openXpInfoModalBtn.click();
+    await expect(gamificationPage.xpInfoModal).toBeVisible();
+    await expect(gamificationPage.xpInfoModal).toContainText("Authentic Completion Bonus");
+    await expect(gamificationPage.xpInfoModal).toContainText("Authentic Chapter Bonus");
+    await expect(gamificationPage.xpInfoModal).toContainText(
+      "authentically complete an exercise",
+    );
+    await expect(gamificationPage.xpInfoAuthenticSection).toBeVisible();
+    await expect(gamificationPage.xpInfoAuthenticSection).toContainText(
+      "When is an assignment completed authentically?",
+    );
+    await expect(gamificationPage.xpInfoAuthenticSection).toContainText("before you start");
+    await expect(gamificationPage.xpInfoAuthenticSection).toContainText("multiple test runs");
+    await expect(gamificationPage.xpInfoAuthenticSection).toContainText("time investment");
+    await expect(gamificationPage.xpInfoModal).not.toContainText("5 min");
+    await expect(gamificationPage.xpInfoModal).not.toContainText("10 min");
+    await expect(gamificationPage.xpInfoModal).not.toContainText("2 runs");
+  });
+
+  test("How XP & Badges Work modal hides authentic completion section when disabled in course config", async ({
+    studentPage,
+  }) => {
+    await setupGamificationApiMocks(studentPage, {
+      enabled: true,
+      isTeacher: false,
+      requireAuthenticCompletion: false,
+    });
+
+    const gamificationPage = new CourseGamificationPage(studentPage);
+    await gamificationPage.goto(1);
+
+    await expect(gamificationPage.heroBaselineTip).toHaveCount(0);
+    await gamificationPage.openXpInfoModalBtn.click();
+    await expect(gamificationPage.xpInfoModal).toBeVisible();
+    await expect(gamificationPage.xpInfoModal).toContainText("How XP & Badges Work");
+    await expect(gamificationPage.xpInfoModal).toContainText("Completion Bonus");
+    await expect(gamificationPage.xpInfoModal).toContainText("Chapter Bonus");
+    await expect(gamificationPage.xpInfoModal).not.toContainText("Authentic Completion Bonus");
+    await expect(gamificationPage.xpInfoModal).not.toContainText("Authentic Chapter Bonus");
+    await expect(gamificationPage.xpInfoAuthenticSection).toHaveCount(0);
+  });
+
+  test("teacher sees non-authentic completion badges on leaderboards and can preview/apply retroactive audit", async ({
+    teacherPage,
+  }) => {
+    await setupGamificationApiMocks(teacherPage, { enabled: true, isTeacher: true });
+
+    const gamificationPage = new CourseGamificationPage(teacherPage);
+    await gamificationPage.goto(1);
+
+    // Weekly Sprint shows teacher-only non-authentic badge
+    await expect(gamificationPage.sprintNonAuthenticBadges).toHaveCount(1);
+    await expect(gamificationPage.sprintNonAuthenticBadges.first()).toContainText("2 non-authentic");
+
+    // Hall of Fame shows teacher-only non-authentic badge
+    await gamificationPage.tabHallOfFame.click();
+    await expect(gamificationPage.hofNonAuthenticBadges).toHaveCount(1);
+    await expect(gamificationPage.hofNonAuthenticBadges.first()).toContainText("2 non-authentic");
+
+    // Teacher Controls: feature switch + audit preview & apply
+    await gamificationPage.tabTeacherControls.click();
+    await expect(gamificationPage.cfgRequireAuthenticCompletion).toBeChecked();
+
+    await gamificationPage.previewAuthenticityReclaimBtn.click();
+    await expect(gamificationPage.reclaimPreviewSummary).toContainText("150 XP");
+
+    await gamificationPage.applyAuthenticityReclaimBtn.click();
+    await expect(gamificationPage.reclaimAppliedBanner).toContainText("150 XP");
+  });
+
+  test("teacher controls show loading indicator while previewing and applying retroactive XP adjustment", async ({
+    teacherPage,
+  }) => {
+    await setupGamificationApiMocks(teacherPage, { enabled: true, isTeacher: true });
+
+    let releasePreview!: () => void;
+    let releaseApply!: () => void;
+    const previewPayload = {
+      affectedStudentsCount: 1,
+      affectedAssignmentsCount: 2,
+      affectedChaptersCount: 1,
+      totalXpToReclaim: 150,
+      applied: false,
+      studentImpacts: [],
+    };
+
+    await teacherPage.route("**/gamification/authenticity/**", async (route) => {
+      const url = route.request().url();
+      if (url.includes("/reclaim-preview")) {
+        await new Promise<void>((resolve) => {
+          releasePreview = resolve;
+        });
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify(previewPayload),
+        });
+        return;
+      }
+
+      if (url.includes("/reclaim")) {
+        await new Promise<void>((resolve) => {
+          releaseApply = resolve;
+        });
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({ ...previewPayload, applied: true }),
+        });
+      }
+    });
+
+    const gamificationPage = new CourseGamificationPage(teacherPage);
+    await gamificationPage.goto(1);
+    await gamificationPage.tabTeacherControls.click();
+
+    await gamificationPage.previewAuthenticityReclaimBtn.click();
+    await expect(gamificationPage.previewAuthenticityReclaimBtn).toBeDisabled();
+    await expect(gamificationPage.previewAuthenticityReclaimBtn).toContainText("Scanning...");
+    await expect(gamificationPage.reclaimLoadingIndicator).toContainText(
+      "Scanning student completions...",
+    );
+    await expect.poll(() => Boolean(releasePreview)).toBe(true);
+    releasePreview();
+
+    await expect(gamificationPage.reclaimLoadingIndicator).toHaveCount(0);
+    await expect(gamificationPage.reclaimPreviewSummary).toContainText("150 XP");
+
+    await gamificationPage.applyAuthenticityReclaimBtn.click();
+    await expect(gamificationPage.applyAuthenticityReclaimBtn).toBeDisabled();
+    await expect(gamificationPage.applyAuthenticityReclaimBtn).toContainText("Applying...");
+    await expect(gamificationPage.reclaimLoadingIndicator).toContainText(
+      "Applying retroactive XP adjustments...",
+    );
+    await expect.poll(() => Boolean(releaseApply)).toBe(true);
+    releaseApply();
+
+    await expect(gamificationPage.reclaimLoadingIndicator).toHaveCount(0);
+    await expect(gamificationPage.reclaimAppliedBanner).toContainText("150 XP");
+  });
 });

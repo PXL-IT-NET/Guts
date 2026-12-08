@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using Guts.Common;
 using Guts.Domain.GamificationAggregate.Competitions;
@@ -859,5 +860,76 @@ public class StudentCourseProfileTests
         Assert.That(profile.TotalXp, Is.EqualTo(240));
         Assert.That(profile.Badges, Is.Empty);
         Assert.That(profile.Events.Any(e => e.EventType == GamificationEventType.BadgeEarned), Is.False);
+    }
+
+    [Test]
+    public void AwardAssignmentBonus_NonAuthentic_WithholdsXpAndQuickBonusButAwardsBadgesAndIncrementsCounter()
+    {
+        var profile = _factory.CreateNew(1, 2, 3);
+        var weekday = new DateTime(2026, 10, 20, 12, 0, 0, DateTimeKind.Utc);
+
+        bool recorded = profile.AwardAssignmentBonus(101, weekday, previousCompletionsCount: 0, isBadgesEnabled: true, isAuthentic: false);
+
+        Assert.That(recorded, Is.True);
+        Assert.That(profile.NonAuthenticCompletionsCount, Is.EqualTo(1));
+        Assert.That(profile.HasCompletedAssignment(101), Is.True);
+        Assert.That(profile.HasCompletedAssignmentAuthentically(101), Is.False);
+
+        // Badges FirstVictory (+30) & SpeedDemon (+50) are kept; assignment (+50) & quick (+50) are withheld
+        Assert.That(profile.Badges.Any(b => b.Badge == Badge.FirstVictory), Is.True);
+        Assert.That(profile.Badges.Any(b => b.Badge == Badge.SpeedDemon), Is.True);
+        Assert.That(profile.TotalXp, Is.EqualTo(Badge.FirstVictory.XpReward + Badge.SpeedDemon.XpReward));
+        Assert.That(profile.Events.Any(e => e.EventType == GamificationEventType.AssignmentCompleted && e.TargetId == 101 && e.XpEarned == 0), Is.True);
+        Assert.That(profile.Events.Any(e => e.EventType == GamificationEventType.AssignmentCompletedQuickly), Is.False);
+    }
+
+    [Test]
+    public void AwardChapterBonus_NonAuthentic_RecordsZeroXpAndWithholdsCleanSweepXpBonus()
+    {
+        var profile = _factory.CreateNew(1, 2, 3);
+        var weekday = new DateTime(2026, 10, 20, 12, 0, 0, DateTimeKind.Utc);
+
+        bool recorded = profile.AwardChapterBonus(5, weekday, isBadgesEnabled: true, isAuthentic: false);
+
+        Assert.That(recorded, Is.True);
+        Assert.That(profile.HasCompletedChapter(5), Is.True);
+        Assert.That(profile.Badges.Any(b => b.Badge == Badge.CleanSweep), Is.True);
+        Assert.That(profile.TotalXp, Is.EqualTo(Badge.CleanSweep.XpReward));
+        Assert.That(profile.Events.Any(e => e.EventType == GamificationEventType.ChapterCompleted && e.TargetId == 5 && e.XpEarned == 0), Is.True);
+    }
+
+    [Test]
+    public void ReclaimNonAuthenticCompletionXp_ZeroesBonusesRecalculatesTotalXpPreservesBadgesAndFlagsVisitNotice()
+    {
+        var profile = _factory.CreateNew(1, 2, 3);
+        var t1 = new DateTime(2026, 10, 20, 12, 0, 0, DateTimeKind.Utc);
+        var t2 = t1.AddHours(1);
+        var reclaimTime = t2.AddDays(1);
+
+        profile.AwardPassedTestXp(1, t1, isStreakEnabled: true, isBadgesEnabled: false); // +10
+        profile.AwardAssignmentBonus(10, t1, previousCompletionsCount: 0, isBadgesEnabled: true, isAuthentic: true); // +50 + 50 + FirstVictory(30) + SpeedDemon(50) = 180
+        profile.AwardAssignmentBonus(11, t2, previousCompletionsCount: null, isBadgesEnabled: false, isAuthentic: true); // +50
+        profile.AwardChapterBonus(1, t2, isBadgesEnabled: false, isAuthentic: true); // +100
+
+        int xpBefore = profile.TotalXp; // 10 + 180 + 50 + 100 = 340
+        Assert.That(xpBefore, Is.EqualTo(340));
+
+        int reclaimed = profile.ReclaimNonAuthenticCompletionXp(
+            nonAuthenticAssignmentIds: new HashSet<int> { 10 },
+            nonAuthenticTopicIds: new HashSet<int> { 1 },
+            adjustmentTimestamp: reclaimTime);
+
+        Assert.That(reclaimed, Is.EqualTo(200)); // 50 (Assign 10) + 50 (Quick 10) + 100 (Chapter 1)
+        Assert.That(profile.TotalXp, Is.EqualTo(140)); // 10 (Test) + 30 (FirstVictory) + 50 (SpeedDemon) + 50 (Assign 11)
+        Assert.That(profile.NonAuthenticCompletionsCount, Is.EqualTo(1));
+        Assert.That(profile.HasCompletedAssignmentAuthentically(10), Is.False);
+        Assert.That(profile.HasCompletedAssignmentAuthentically(11), Is.True);
+        Assert.That(profile.LastRetroactiveXpAdjustmentAmount, Is.EqualTo(200));
+        Assert.That(profile.LastRetroactiveXpAdjustmentDate, Is.EqualTo(reclaimTime));
+        Assert.That(profile.HasPendingRetroactiveXpAdjustment(), Is.True);
+
+        // Once student visits after reclaimTime, notice is cleared
+        profile.RecordLeaderboardVisit(reclaimTime.AddMinutes(5));
+        Assert.That(profile.HasPendingRetroactiveXpAdjustment(), Is.False);
     }
 }

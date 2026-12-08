@@ -12,7 +12,9 @@ using Guts.Application.Repositories;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using System.Diagnostics.CodeAnalysis;
 using System.Net;
+using Guts.Api.Models.AssignmentModels;
 using Guts.Domain.AssignmentAggregate;
+using Guts.Domain.GamificationAggregate;
 
 namespace Guts.Api.Controllers;
 
@@ -70,6 +72,11 @@ public class AssignmentController(
             await solutionFileRepository.GetAllLatestOfAssignmentForUserAsync(assignmentId, userId, dateUtc);
 
         var model = assignmentConverter.ToAssignmentDetailModel(assignment, testRunInfo, results.TestResults, solutionFiles);
+        model.Authenticity = await BuildAuthenticityModelAsync(
+            assignment,
+            results.TestResults,
+            dateUtc,
+            (testIds, utc) => assignmentService.EvaluateAuthenticityForUserAsync(assignmentId, userId, testIds, utc));
 
         return Ok(model);
     }
@@ -102,8 +109,51 @@ public class AssignmentController(
             await solutionFileRepository.GetAllLatestOfAssignmentForTeamAsync(assignmentId, teamId, dateUtc);
 
         var model = assignmentConverter.ToAssignmentDetailModel(assignment, testRunInfo, results.TestResults, solutionFiles);
+        model.Authenticity = await BuildAuthenticityModelAsync(
+            assignment,
+            results.TestResults,
+            dateUtc,
+            (testIds, utc) => assignmentService.EvaluateAuthenticityForTeamAsync(assignmentId, teamId, testIds, utc));
 
         return Ok(model);
+    }
+
+    private async Task<AssignmentAuthenticityModel> BuildAuthenticityModelAsync(
+        Assignment assignment,
+        IList<Domain.TestRunAggregate.TestResult> testResults,
+        DateTime? dateUtc,
+        Func<HashSet<int>, DateTime?, Task<AssignmentAuthenticityAssessment>> evaluateAsync)
+    {
+        HashSet<int> assignmentTestIds = assignment?.GetTestIds() ?? [];
+        if (assignmentTestIds.Count == 0 || testResults == null)
+        {
+            return null;
+        }
+
+        bool allPassed = assignmentTestIds.All(testId =>
+            testResults.Any(r => r.TestId == testId && r.Passed));
+
+        if (!allPassed)
+        {
+            return null;
+        }
+
+        AssignmentAuthenticityAssessment assessment = await evaluateAsync(assignmentTestIds, dateUtc);
+        if (!assessment.IsCompleted)
+        {
+            return null;
+        }
+
+        bool includeDiagnostics = IsLector();
+        return new AssignmentAuthenticityModel
+        {
+            IsCompleted = true,
+            IsAuthentic = assessment.IsAuthentic,
+            CodeChangeRunsCount = includeDiagnostics ? assessment.CodeChangeRunsCount : null,
+            ProgressRunsCount = includeDiagnostics ? assessment.ProgressRunsCount : null,
+            ElapsedMinutes = includeDiagnostics ? (int)Math.Round(assessment.ElapsedTime.TotalMinutes) : null,
+            UsedFallbackProgressCount = includeDiagnostics ? assessment.UsedFallbackProgressCount : null
+        };
     }
 
     [HttpGet("{assignmentId}/foruser/{userId}/timeline")]

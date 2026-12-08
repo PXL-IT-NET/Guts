@@ -53,7 +53,14 @@ public class StudentGamificationProfileDto
     public int TotalGreenTests { get; set; }
     public DateTime? LastLeaderboardVisitDate { get; set; }
     public RecentXpGainDto RecentGains { get; set; }
+    public RetroactiveXpAdjustmentDto RetroactiveXpAdjustment { get; set; }
     public IReadOnlyList<StudentBadgeDto> EarnedBadges { get; set; } = new List<StudentBadgeDto>();
+}
+
+public class RetroactiveXpAdjustmentDto
+{
+    public int XpReclaimed { get; set; }
+    public DateTime AdjustedAt { get; set; }
 }
 
 public class LeaderboardEntryDto
@@ -71,6 +78,7 @@ public class LeaderboardEntryDto
     public HallOfFameTier Tier { get; set; }
     public string TierName { get; set; }
     public string TierIcon { get; set; }
+    public int? NonAuthenticCompletionsCount { get; set; }
 }
 
 public class HallOfFameTierDto
@@ -140,6 +148,7 @@ public class CourseGamificationConfigDto
     public bool IsClassCompetitionEnabled { get; set; }
     public bool IsTeamSynergyEnabled { get; set; }
     public bool IsBadgesEnabled { get; set; }
+    public bool RequireAuthenticCompletion { get; set; } = true;
 }
 
 public class CourseClassGroupDto
@@ -178,5 +187,25 @@ public class StreakReminderEmailMessage
     public int CurrentStreak { get; set; }
     public string TargetStudentName { get; set; }
     public IReadOnlyList<StreakReminderAssignmentDto> RecommendedAssignments { get; set; } = new List<StreakReminderAssignmentDto>();
+}
+
+public class RetroactiveAuthenticityStudentImpactDto
+{
+    public int UserId { get; set; }
+    public string DisplayName { get; set; }
+    public int AffectedAssignmentsCount { get; set; }
+    public int AffectedChaptersCount { get; set; }
+    public int XpToReclaim { get; set; }
+}
+
+public class RetroactiveAuthenticityReclaimPreviewDto
+{
+    public int AffectedStudentsCount { get; set; }
+    public int AffectedAssignmentsCount { get; set; }
+    public int AffectedChaptersCount { get; set; }
+    public int TotalXpToReclaim { get; set; }
+    public bool Applied { get; set; }
+    public IReadOnlyList<RetroactiveAuthenticityStudentImpactDto> StudentImpacts { get; set; } =
+        new List<RetroactiveAuthenticityStudentImpactDto>();
 }
 

@@ -8,6 +8,7 @@ import {
   SimpleChanges,
   ChangeDetectionStrategy,
   ChangeDetectorRef,
+  HostListener,
   signal,
 } from "@angular/core";
 import { GamificationService } from "../../services/gamification.service";
@@ -16,6 +17,7 @@ import { ToastrService } from "ngx-toastr";
 import {
   IStudentGamificationProfileModel,
   ICourseClassGroupModel,
+  ICourseGamificationConfigModel,
   IEnrollStudentModel,
   AVAILABLE_AVATARS,
   IAvatarModel,
@@ -32,6 +34,16 @@ export class CourseGamificationHeroComponent implements OnInit, OnChanges {
   @Input() public courseId: number = 0;
   @Input() public periodId?: number;
   @Input() public classGroups: ICourseClassGroupModel[] = [];
+
+  private readonly _config = signal<ICourseGamificationConfigModel | null>(null);
+  @Input()
+  public get config(): ICourseGamificationConfigModel | null {
+    return this._config();
+  }
+  public set config(v: ICourseGamificationConfigModel | null) {
+    this._config.set(v);
+    this.cdr.markForCheck();
+  }
 
   private readonly _readOnly = signal<boolean>(false);
   @Input()
@@ -71,6 +83,15 @@ export class CourseGamificationHeroComponent implements OnInit, OnChanges {
   }
   public set showSettingsModal(v: boolean) {
     this._showSettingsModal.set(v);
+    this.cdr.markForCheck();
+  }
+
+  private readonly _showXpInfoModal = signal<boolean>(false);
+  public get showXpInfoModal(): boolean {
+    return this._showXpInfoModal();
+  }
+  public set showXpInfoModal(v: boolean) {
+    this._showXpInfoModal.set(v);
     this.cdr.markForCheck();
   }
 
@@ -126,6 +147,23 @@ export class CourseGamificationHeroComponent implements OnInit, OnChanges {
         this.cdr.markForCheck();
       }
     });
+  }
+
+  public openXpInfoModal(): void {
+    this.showXpInfoModal = true;
+    this.cdr.markForCheck();
+  }
+
+  public closeXpInfoModal(): void {
+    this.showXpInfoModal = false;
+    this.cdr.markForCheck();
+  }
+
+  @HostListener("document:keydown.escape")
+  public onEscapeKey(): void {
+    if (this.showXpInfoModal) {
+      this.closeXpInfoModal();
+    }
   }
 
   public openSettings(): void {

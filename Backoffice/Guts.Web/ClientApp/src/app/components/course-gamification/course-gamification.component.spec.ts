@@ -69,6 +69,7 @@ describe("CourseGamificationComponent", () => {
     isClassCompetitionEnabled: true,
     isTeamSynergyEnabled: true,
     isBadgesEnabled: true,
+    requireAuthenticCompletion: true,
   };
 
   const mockHallOfFame: IHallOfFameLeaderboardModel = {
@@ -451,5 +452,22 @@ describe("CourseGamificationComponent", () => {
     };
     component.adjustActiveTabForConfig();
     expect(component.activeTab).toBe("admin");
+  });
+
+  it("should not render a standalone authenticCompletionInfoBar below the hero component", () => {
+    component.config = { ...mockConfig, isGamificationEnabled: true, requireAuthenticCompletion: true };
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector("#authenticCompletionInfoBar")).toBeNull();
+  });
+
+  it("should reload teacher student options when onAuthenticityReclaimed is called", () => {
+    const teacherProfile = new UserProfile();
+    teacherProfile.id = 1;
+    teacherProfile.roles = ["lector"];
+    component.userProfile = teacherProfile;
+    gamificationServiceSpy.getHallOfFame.calls.reset();
+
+    component.onAuthenticityReclaimed();
+    expect(gamificationServiceSpy.getHallOfFame).toHaveBeenCalledWith(10, undefined);
   });
 });

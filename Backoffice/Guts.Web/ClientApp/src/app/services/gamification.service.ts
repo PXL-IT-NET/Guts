@@ -11,6 +11,7 @@ import {
   ICourseGamificationConfigModel,
   ICourseClassGroupModel,
   IBadgeModel,
+  IRetroactiveAuthenticityReclaimPreviewModel,
 } from "../viewmodels/gamification.model";
 import { GetResult, PostResult, CreateResult } from "../util/result";
 import { PeriodProvider } from "./period.provider";
@@ -212,6 +213,50 @@ export class GamificationService {
         map((model) => GetResult.success(model)),
         catchError((err: HttpErrorResponse) =>
           of(GetResult.fromHttpErrorResponse<IBadgeModel[]>(err)),
+        ),
+      );
+  }
+
+  public previewAuthenticityReclaim(
+    courseId: number,
+    periodId?: number,
+  ): Observable<GetResult<IRetroactiveAuthenticityReclaimPreviewModel>> {
+    const url = this.appendPeriod(
+      `api/courses/${courseId}/gamification/authenticity/reclaim-preview`,
+      periodId,
+    );
+    return this.http
+      .get<IRetroactiveAuthenticityReclaimPreviewModel>(url)
+      .pipe(
+        map((model) => GetResult.success(model)),
+        catchError((err: HttpErrorResponse) =>
+          of(
+            GetResult.fromHttpErrorResponse<IRetroactiveAuthenticityReclaimPreviewModel>(
+              err,
+            ),
+          ),
+        ),
+      );
+  }
+
+  public applyAuthenticityReclaim(
+    courseId: number,
+    periodId?: number,
+  ): Observable<GetResult<IRetroactiveAuthenticityReclaimPreviewModel>> {
+    const url = this.appendPeriod(
+      `api/courses/${courseId}/gamification/authenticity/reclaim`,
+      periodId,
+    );
+    return this.http
+      .post<IRetroactiveAuthenticityReclaimPreviewModel>(url, {})
+      .pipe(
+        map((model) => GetResult.success(model)),
+        catchError((err: HttpErrorResponse) =>
+          of(
+            GetResult.fromHttpErrorResponse<IRetroactiveAuthenticityReclaimPreviewModel>(
+              err,
+            ),
+          ),
         ),
       );
   }

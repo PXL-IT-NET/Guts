@@ -331,3 +331,25 @@
 
 - [x] **[T9.7]** `[AC-3]` Add `xpReward` to `IBadgeModel` in `gamification.model.ts` and render `+{{ badge.xpReward }} XP` pill on every badge card in `course-gamification-badges.component.html`.
 - [x] **[T9.8]** Update `course-gamification-badges.component.spec.ts`, Playwright mocks/page-object/specs (`gamification.mocks.ts`, `gamification.po.ts`, `gamification.spec.ts`), and verify `npm run lint`, `npm test -- --watch=false`, `npm run build`, and `npm run test:e2e -- e2e/tests/gamification.spec.ts`.
+
+---
+
+## Increment 10: Authentic Assignment & Chapter Completion + Retroactive Audit (US-1 / US-9 / AC-1 / AC-2 / AC-5 / AC-9 / AC-10 / DR-14)
+
+### Phase 1: Domain & Infrastructure Layer (`Guts.Domain`, `Guts.Infrastructure`)
+
+- [x] **[T10.1]** `[AC-2, DR-14]` Implement `AssignmentAuthenticityPolicy` (first run baseline + `>= min(2, totalTests)` hybrid green-test/code-change progress runs after baseline, AND `>= 10 min` between first and completion test run).
+- [x] **[T10.2]** `[AC-1, AC-2, AC-10]` Update `CourseGamificationConfig` (`RequireAuthenticCompletion`), `GamificationEvent` (`ZeroOutXp`), `StudentCourseProfile` (`AwardAssignmentBonus`, `AwardChapterBonus`, `NonAuthenticCompletionsCount`, `ReclaimNonAuthenticCompletionXp`, `HasPendingRetroactiveXpAdjustment`), and `RecentGainsSummary`.
+- [x] **[T10.3]** `[AC-1, AC-2]` Update EF Core configurations (`CourseGamificationConfigConfiguration`, `StudentCourseProfileConfiguration`), `StudentCourseProfileDbRepository.CountAssignmentCompletionsAsync` (`XpEarned > 0`), and generate migration `AddAuthenticCompletionTracking`.
+- [x] **[T10.4]** Write unit & migration tests (`AssignmentAuthenticityPolicyTests`, `CourseGamificationConfigTests`, `StudentCourseProfileTests`, `RecentGainsSummaryTests`, `StudentCourseProfileDbRepositoryTests`, `AddAuthenticCompletionTrackingMigrationTests`).
+
+### Phase 2: Application & API Layer (`Guts.Application`, `Guts.Api`)
+
+- [x] **[T10.5]** `[AC-2, AC-9, AC-10]` Implement `IAssignmentAuthenticityService` / `AssignmentAuthenticityService`, `AssignmentService.EvaluateAuthenticityFor*`, updated DTOs, and `GamificationService` updates (completion gating, teacher-only leaderboard `NonAuthenticCompletionsCount`, `RetroactiveXpAdjustment`, `PreviewRetroactiveAuthenticityReclaimAsync`, `ApplyRetroactiveAuthenticityReclaimAsync`).
+- [x] **[T10.6]** `[AC-9, AC-10]` Update `GamificationController` (weekly sprint `isLector`, `authenticity/reclaim-preview`, `authenticity/reclaim`) and `AssignmentController` / `AssignmentDetailModel` (`Authenticity`, stripping diagnostics for students).
+- [x] **[T10.7]** Write application & API unit tests (`AssignmentAuthenticityServiceTests`, `GamificationServiceTests`, `AssignmentServiceTests`, `GamificationControllerTests`, `AssignmentControllerTests`).
+
+### Phase 3: Frontend SPA & Verification (`Guts.Web/ClientApp`)
+
+- [x] **[T10.8]** `[AC-9, AC-10]` Implement Hero info icon button (`#openXpInfoModalBtn`) opening `"How XP & Badges Work"` modal (`#xpInfoModal` with `#xpInfoAuthenticSection` without exact thresholds), one-time retroactive adjustment banner (`#retroactiveXpAdjustmentAlert`), teacher-only leaderboard badges, Teacher Controls toggle + preview/apply audit card, and `AssignmentDetailComponent` authenticity badge.
+- [x] **[T10.9]** Update Angular Karma/Jasmine specs, Playwright E2E specs (`gamification.spec.ts`, `assignment-timeline.spec.ts`), and verify `dotnet test Backoffice/Guts.slnx`, `npm run lint`, `npm run test:ci`, `npm run build`, and Playwright E2E pass.

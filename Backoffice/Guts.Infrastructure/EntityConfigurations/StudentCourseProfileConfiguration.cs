@@ -24,6 +24,9 @@ internal class StudentCourseProfileConfiguration : IEntityTypeConfiguration<Stud
         builder.Property(sp => sp.LastXpEarnedAt).IsRequired(false);
         builder.Property(sp => sp.BestHallOfFameRank).IsRequired(false);
         builder.Property(sp => sp.BestHallOfFameTier).IsRequired(false);
+        builder.Property(sp => sp.NonAuthenticCompletionsCount).HasDefaultValue(0);
+        builder.Property(sp => sp.LastRetroactiveXpAdjustmentAmount).IsRequired(false);
+        builder.Property(sp => sp.LastRetroactiveXpAdjustmentDate).IsRequired(false);
 
         builder.OwnsOne(sp => sp.WeeklyStreak, streakBuilder =>
         {
