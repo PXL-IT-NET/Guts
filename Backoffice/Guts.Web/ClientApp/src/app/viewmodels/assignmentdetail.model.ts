@@ -10,6 +10,10 @@ export interface IAssignmentAuthenticityModel {
   progressRunsCount?: number | null;
   elapsedMinutes?: number | null;
   usedFallbackProgressCount?: boolean | null;
+  requiredProgressRunsCount?: number | null;
+  requiredElapsedMinutes?: number | null;
+  solutionFileLocDelta?: number | null;
+  hasSolutionFiles?: boolean | null;
 }
 
 export interface IAssignmentDetailModel extends IAssignmentModel {

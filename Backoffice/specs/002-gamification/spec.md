@@ -3,7 +3,7 @@
 - **Feature ID**: `002-gamification`
 - **Status**: `Implemented`
 - **Created**: `2026-10-27`
-- **Updated**: `2026-12-08`
+- **Updated**: `2026-12-11`
 
 ---
 
@@ -279,8 +279,12 @@ Teachers (`Lector`) are completely excluded from all rankings and do not have a 
   - Test runs are ordered chronologically (`CreateDateTime ASC, TestRunId ASC`), and evaluated up to the **first** test run where cumulative passing tests reach 100% of the assignment's tests (`firstCompletionUtc`).
   - The **first test run (`index 0`) serves as the baseline**: any solution files saved up to `firstRunTimeUtc + 2s` are consumed with the baseline and do not count as post-baseline progress.
   - **Progress runs after baseline**: For each subsequent test run up to `firstCompletionUtc`, a run counts as a progress run if either cumulative green tests strictly increase (`passedCount > maxPassedSoFar`) **or** at least one `SolutionFile` was modified after the previous cutoff (`<= runTimeUtc + 2s`).
-  - Required progress runs after baseline: $\ge \min(2, \text{totalAssignmentTests})$ (capping at `1` for 1-test exercises).
-  - Elapsed time between the **first test run** (`firstRunTimeUtc`) and the **first completion run** (`firstCompletionUtc`) must be $\ge 10$ minutes (`TimeSpan.FromMinutes(10)`).
+  - **Meaningful LOC Delta**: Teacher solution files are ignored. When student/team solution files exist, `SolutionCodeDeltaCalculator` compares the student/team's baseline files (`ModifyDateTime <= firstRunTimeUtc + 2s`) against their completion files (`ModifyDateTime <= firstCompletionUtc + 2s`), ignoring blank/whitespace-only lines and solo brace lines (`{` / `}`), without language-specific comment stripping, and summing added/modified line occurrences per normalized file path.
+  - **Dynamic Minimal Duration (`RequiredElapsedTime`)**:
+    $$\text{locDuration} = 2\text{ min} + \text{locDelta} \times 10\text{ s}, \quad \text{testDuration} = 2\text{ min} + \text{totalAssignmentTests} \times 45\text{ s}$$
+    $$\text{RequiredElapsedTime} = \text{Clamp}(\max(\text{locDuration}, \text{testDuration}),\ 5\text{ min},\ 20\text{ min})$$
+    When no solution files exist (`locDelta == 0`), `testDuration` naturally drives the estimate. Elapsed time (`firstCompletionUtc - firstRunTimeUtc`) must be $\ge \text{RequiredElapsedTime}$.
+  - **Required Progress Runs (`RequiredProgressRuns`)**: `1` post-baseline progress run when `RequiredElapsedTime < 10 minutes`, and `2` post-baseline progress runs (`MinimumProgressRunsAfterBaseline = 2`) when `RequiredElapsedTime >= 10 minutes` (capped at `Math.Min(baseRequiredRuns, totalAssignmentTests)` when no solution files exist).
   - **Scope**: Individual `TestRun`s & `SolutionFile`s for Chapter exercises; combined team `TestRun`s & `SolutionFile`s for Project components.
 
 ### AC-9: Authentic Completion Indicators & Student Transparency
@@ -289,11 +293,14 @@ Teachers (`Lector`) are completely excluded from all rankings and do not have a 
   - Teachers see a subtle warning pill (e.g., `⚠️ {count} non-authentic`) next to any student with `NonAuthenticCompletionsCount > 0`.
 - **Assignment Detail Page (`GET /api/assignments/{id}/foruser/{userId}` and `/forteam/{teamId}`)**:
   - When all assignment tests are green, `AssignmentDetailModel.Authenticity` (`IsCompleted = true`, `IsAuthentic`) is returned.
-  - Exact diagnostic fields (`CodeChangeRunsCount`, `ProgressRunsCount`, `ElapsedMinutes`, `UsedFallbackProgressCount`) are populated **only** for `Lector`s (`null` for students).
-  - Teachers see a compact diagnostic badge (`✅ Authentic Completion (...)` / `⚠️ Non-Authentic Completion (...)`); students see only the high-level outcome without exact numeric thresholds.
+  - Exact diagnostic fields (`CodeChangeRunsCount`, `ProgressRunsCount`, `ElapsedMinutes`, `UsedFallbackProgressCount`, `RequiredProgressRunsCount`, `RequiredElapsedMinutes`, `SolutionFileLocDelta`, `HasSolutionFiles`) are populated **only** for `Lector`s (`null` for students).
+  - Teachers see a compact diagnostic badge (`✅ Authentic Completion (2/2 progress runs, 8m/12m elapsed, 60 LOC delta)` / `⚠️ Non-Authentic Completion (...)`, or `no solution files` when absent); students see only the high-level outcome without exact numeric thresholds.
+- **Chapter Test Results Overview (`GET /api/courses/{courseId}/chapters/{chapterCode}/users/{userId}/summary`)**:
+  - `AssignmentSummaryModel.IsAuthentic` (`bool?`: `null` when not completed, `true` when completed authentically, `false` when completed non-authentically) is returned for each chapter assignment.
+  - Both **teachers and students** see a non-authentic warning badge (`⚠️ Non-authentic`) on each chapter assignment summary card where `isAuthentic === false` (without exposing numeric thresholds).
 - **Gamification Dashboard XP & Badges Info Modal & Hero Baseline Tip**:
   - Inside `CourseGamificationHeroComponent` (always visible in both student mode and read-only teacher perspective mode), a compact info icon button (`#openXpInfoModalBtn`) opens a `"How XP & Badges Work"` modal (`#xpInfoModal`) explaining general XP rewards (`+10 XP` per green test, `+50 XP` Authentic Completion Bonus, `+20–50 XP` Top-10 Speed Bonus, `+100 XP` Authentic Chapter Bonus, `+30 XP` Team Synergy, Hall of Fame climbing/defense) and achievement badge XP rewards (`+20–100 XP`).
-  - When `RequireAuthenticCompletion == true`, the modal also includes the **Authentic Completion Bonuses** section (`#xpInfoAuthenticSection`) suggesting that students run all tests before starting to establish a baseline and build solutions across **multiple test runs** making progress with **time investment**, without revealing exact numeric thresholds (`2` progress runs / `10` minutes).
+  - When `RequireAuthenticCompletion == true`, the modal also includes the **Authentic Completion Bonuses** section (`#xpInfoAuthenticSection`) suggesting that students run all tests before starting to establish a baseline and build solutions across **multiple test runs** making progress with **time investment**, without revealing exact numeric thresholds or formulas.
   - Additionally, when `RequireAuthenticCompletion == true`, `CourseGamificationHeroComponent` renders a compact footer tip (`#heroBaselineTip`) at the bottom of the Hero card explicitly advising students to run all tests once before starting an exercise so their progress counts toward Authentic Completion bonuses (without revealing numeric thresholds).
 
 ### AC-10: Lector Retroactive Authenticity Preview & XP Reclamation

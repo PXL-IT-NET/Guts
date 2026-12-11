@@ -632,12 +632,22 @@ public class AssignmentServiceTests
         _solutionFileRepositoryMock
             .Setup(r => r.GetModifyDateTimesForUserAsync(assignmentId, userId, null, default))
             .ReturnsAsync([t1, t1.AddMinutes(5), t1.AddMinutes(11)]);
+        _solutionFileRepositoryMock
+            .Setup(r => r.GetAllLatestOfAssignmentForUserAsync(assignmentId, userId, t1.AddSeconds(2)))
+            .ReturnsAsync([SolutionFile.CreateNew(assignmentId, userId, "Calc.cs", "// starter")]);
+        _solutionFileRepositoryMock
+            .Setup(r => r.GetAllLatestOfAssignmentForUserAsync(assignmentId, userId, t1.AddMinutes(11).AddSeconds(2)))
+            .ReturnsAsync([SolutionFile.CreateNew(assignmentId, userId, "Calc.cs", "int a = 1;\nint b = 2;")]);
 
         var userAssessment = await _service.EvaluateAuthenticityForUserAsync(assignmentId, userId, testIds, null);
         Assert.That(userAssessment.IsCompleted, Is.True);
         Assert.That(userAssessment.IsAuthentic, Is.True);
         Assert.That(userAssessment.CodeChangeRunsCount, Is.EqualTo(2));
         Assert.That(userAssessment.ProgressRunsCount, Is.EqualTo(2));
+        Assert.That(userAssessment.SolutionFileLocDelta, Is.EqualTo(2));
+        Assert.That(userAssessment.RequiredElapsedTime, Is.EqualTo(TimeSpan.FromMinutes(5)));
+        Assert.That(userAssessment.RequiredProgressRuns, Is.EqualTo(1));
+        Assert.That(userAssessment.HasSolutionFiles, Is.True);
 
         _testRunRepositoryMock
             .Setup(r => r.GetTeamTestRunSnapshotsForAssignmentAsync(assignmentId, teamId, null, default))

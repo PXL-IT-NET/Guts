@@ -5,6 +5,7 @@ export interface IAssignmentSummaryModel extends IAssignmentModel {
   numberOfPassedTests: number;
   numberOfFailedTests: number;
   numberOfUsers: number;
+  isAuthentic?: boolean | null;
 }
 
 export class AssignmentSummaryModel implements IAssignmentSummaryModel {
@@ -15,6 +16,7 @@ export class AssignmentSummaryModel implements IAssignmentSummaryModel {
   public numberOfPassedTests = 0;
   public numberOfFailedTests = 0;
   public numberOfUsers = 0;
+  public isAuthentic: boolean | null = null;
   public tests: ITestModel[] = [];
 
   constructor(source?: IAssignmentSummaryModel) {
@@ -26,6 +28,7 @@ export class AssignmentSummaryModel implements IAssignmentSummaryModel {
       this.numberOfPassedTests = source.numberOfPassedTests;
       this.numberOfFailedTests = source.numberOfFailedTests;
       this.numberOfUsers = source.numberOfUsers;
+      this.isAuthentic = source.isAuthentic ?? null;
       this.tests = source.tests;
     }
   }

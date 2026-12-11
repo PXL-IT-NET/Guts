@@ -15,4 +15,15 @@
   <p class="text-center m-1">
     {{ model.numberOfPassedTests }} / {{ model.numberOfTests }} tests
   </p>
+  @if (showNonAuthenticBadge) {
+    <div class="text-center mt-1">
+      <span
+        class="badge text-bg-warning"
+        data-testid="assignment-non-authentic-badge"
+        title="This assignment was not completed authentically"
+      >
+        ⚠️ Non-authentic
+      </span>
+    </div>
+  }
 </div>

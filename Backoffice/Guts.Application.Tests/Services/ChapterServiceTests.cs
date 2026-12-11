@@ -1,13 +1,16 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using Guts.Application.Dtos;
 using Guts.Application.Repositories;
 using Guts.Application.Services;
 using Guts.Application.Tests.Builders;
 using Guts.Common.Extensions;
 using Guts.Domain.CourseAggregate;
+using Guts.Domain.GamificationAggregate;
 using Guts.Domain.PeriodAggregate;
+using Guts.Domain.TestRunAggregate;
 using Guts.Domain.Tests.Builders;
 using Guts.Domain.TopicAggregate.ChapterAggregate;
 using Moq;
@@ -247,6 +250,59 @@ public class ChapterServiceTests
             service => service.GetResultsForUserAsync(
                 It.Is<int>(assignmentId => chapter.Assignments.Any(e => e.Id == assignmentId)), userId, null),
             Times.Exactly(numberOfAssignments));
+        _assignmentServiceMock.Verify(
+            service => service.EvaluateAuthenticityForUserAsync(
+                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<IReadOnlySet<int>>(), It.IsAny<DateTime?>()),
+            Times.Never);
+    }
+
+    [Test]
+    public async Task GetResultsForUserAsync_ShouldPopulateIsAuthenticOnlyForCompletedAssignments()
+    {
+        int userId = Random.Shared.NextPositive();
+        Chapter chapter = new ChapterBuilder().WithId().WithAssignments(3, 1).Build();
+        var assignments = chapter.Assignments.ToList();
+        var authenticAssignment = assignments[0];
+        var nonAuthenticAssignment = assignments[1];
+        var incompleteAssignment = assignments[2];
+
+        _assignmentServiceMock
+            .Setup(s => s.GetResultsForUserAsync(authenticAssignment.Id, userId, null))
+            .ReturnsAsync(new AssignmentResultDto
+            {
+                AssignmentId = authenticAssignment.Id,
+                TestResults = [new TestResult { TestId = authenticAssignment.Tests.First().Id, Passed = true }]
+            });
+        _assignmentServiceMock
+            .Setup(s => s.GetResultsForUserAsync(nonAuthenticAssignment.Id, userId, null))
+            .ReturnsAsync(new AssignmentResultDto
+            {
+                AssignmentId = nonAuthenticAssignment.Id,
+                TestResults = [new TestResult { TestId = nonAuthenticAssignment.Tests.First().Id, Passed = true }]
+            });
+        _assignmentServiceMock
+            .Setup(s => s.GetResultsForUserAsync(incompleteAssignment.Id, userId, null))
+            .ReturnsAsync(new AssignmentResultDto
+            {
+                AssignmentId = incompleteAssignment.Id,
+                TestResults = [new TestResult { TestId = incompleteAssignment.Tests.First().Id, Passed = false }]
+            });
+
+        _assignmentServiceMock
+            .Setup(s => s.EvaluateAuthenticityForUserAsync(authenticAssignment.Id, userId, It.IsAny<IReadOnlySet<int>>(), null))
+            .ReturnsAsync(new AssignmentAuthenticityAssessment(true, true, 2, 2, TimeSpan.FromMinutes(10), DateTime.UtcNow.AddMinutes(-10), DateTime.UtcNow, false));
+        _assignmentServiceMock
+            .Setup(s => s.EvaluateAuthenticityForUserAsync(nonAuthenticAssignment.Id, userId, It.IsAny<IReadOnlySet<int>>(), null))
+            .ReturnsAsync(new AssignmentAuthenticityAssessment(true, false, 0, 0, TimeSpan.Zero, DateTime.UtcNow, DateTime.UtcNow, true));
+
+        IReadOnlyList<AssignmentResultDto> results = await _service.GetResultsForUserAsync(chapter, userId, null);
+
+        Assert.That(results.First(r => r.AssignmentId == authenticAssignment.Id).IsAuthentic, Is.True);
+        Assert.That(results.First(r => r.AssignmentId == nonAuthenticAssignment.Id).IsAuthentic, Is.False);
+        Assert.That(results.First(r => r.AssignmentId == incompleteAssignment.Id).IsAuthentic, Is.Null);
+        _assignmentServiceMock.Verify(
+            s => s.EvaluateAuthenticityForUserAsync(incompleteAssignment.Id, userId, It.IsAny<IReadOnlySet<int>>(), null),
+            Times.Never);
     }
 
     [Test]

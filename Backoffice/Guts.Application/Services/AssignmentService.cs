@@ -173,32 +173,34 @@ internal class AssignmentService(
         return new AssignmentTimelineDto(assignmentId, totalTestsCount, points);
     }
 
-    public async Task<AssignmentAuthenticityAssessment> EvaluateAuthenticityForUserAsync(
+    public Task<AssignmentAuthenticityAssessment> EvaluateAuthenticityForUserAsync(
         int assignmentId,
         int userId,
         IReadOnlySet<int> assignmentTestIds,
         DateTime? dateUtc)
     {
-        IReadOnlyList<TestRunSnapshot> runs =
-            await testRunRepository.GetUserTestRunSnapshotsForAssignmentAsync(assignmentId, userId, dateUtc);
-        IReadOnlyList<DateTime> fileModifyTimes =
-            await solutionFileRepository.GetModifyDateTimesForUserAsync(assignmentId, userId, dateUtc);
-
-        return AssignmentAuthenticityPolicy.Evaluate(runs, fileModifyTimes, assignmentTestIds);
+        return AssignmentAuthenticityEvaluator.EvaluateForUserAsync(
+            testRunRepository,
+            solutionFileRepository,
+            assignmentId,
+            userId,
+            assignmentTestIds,
+            dateUtc);
     }
 
-    public async Task<AssignmentAuthenticityAssessment> EvaluateAuthenticityForTeamAsync(
+    public Task<AssignmentAuthenticityAssessment> EvaluateAuthenticityForTeamAsync(
         int assignmentId,
         int teamId,
         IReadOnlySet<int> assignmentTestIds,
         DateTime? dateUtc)
     {
-        IReadOnlyList<TestRunSnapshot> runs =
-            await testRunRepository.GetTeamTestRunSnapshotsForAssignmentAsync(assignmentId, teamId, dateUtc);
-        IReadOnlyList<DateTime> fileModifyTimes =
-            await solutionFileRepository.GetModifyDateTimesForTeamAsync(assignmentId, teamId, dateUtc);
-
-        return AssignmentAuthenticityPolicy.Evaluate(runs, fileModifyTimes, assignmentTestIds);
+        return AssignmentAuthenticityEvaluator.EvaluateForTeamAsync(
+            testRunRepository,
+            solutionFileRepository,
+            assignmentId,
+            teamId,
+            assignmentTestIds,
+            dateUtc);
     }
 
     private static AssignmentTestRunInfoDto ConstructTestRunInfoFromTestRuns(IList<TestRun> testRuns)

@@ -124,20 +124,12 @@ public class AssignmentController(
         DateTime? dateUtc,
         Func<HashSet<int>, DateTime?, Task<AssignmentAuthenticityAssessment>> evaluateAsync)
     {
-        HashSet<int> assignmentTestIds = assignment?.GetTestIds() ?? [];
-        if (assignmentTestIds.Count == 0 || testResults == null)
+        if (assignment == null || !assignment.AreAllTestsPassed(testResults))
         {
             return null;
         }
 
-        bool allPassed = assignmentTestIds.All(testId =>
-            testResults.Any(r => r.TestId == testId && r.Passed));
-
-        if (!allPassed)
-        {
-            return null;
-        }
-
+        HashSet<int> assignmentTestIds = assignment.GetTestIds();
         AssignmentAuthenticityAssessment assessment = await evaluateAsync(assignmentTestIds, dateUtc);
         if (!assessment.IsCompleted)
         {
@@ -152,7 +144,13 @@ public class AssignmentController(
             CodeChangeRunsCount = includeDiagnostics ? assessment.CodeChangeRunsCount : null,
             ProgressRunsCount = includeDiagnostics ? assessment.ProgressRunsCount : null,
             ElapsedMinutes = includeDiagnostics ? (int)Math.Round(assessment.ElapsedTime.TotalMinutes) : null,
-            UsedFallbackProgressCount = includeDiagnostics ? assessment.UsedFallbackProgressCount : null
+            UsedFallbackProgressCount = includeDiagnostics ? assessment.UsedFallbackProgressCount : null,
+            RequiredProgressRunsCount = includeDiagnostics ? assessment.RequiredProgressRuns : null,
+            RequiredElapsedMinutes = includeDiagnostics
+                ? (int)Math.Round(assessment.RequiredElapsedTime.TotalMinutes, MidpointRounding.AwayFromZero)
+                : null,
+            SolutionFileLocDelta = includeDiagnostics ? assessment.SolutionFileLocDelta : null,
+            HasSolutionFiles = includeDiagnostics ? assessment.HasSolutionFiles : null
         };
     }
 

@@ -181,10 +181,12 @@ flowchart TD
 9. **`TestRun` Domain Metrics (`Guts.Domain.TestRunAggregate.TestRun`)**:
    - Intention-revealing domain properties: `HasPassingTests`, `PassedTestsCount`, `FailedTestsCount`, eliminating procedural LINQ inspection in `GamificationService` and `TestRunController`.
 
-10. **`AssignmentAuthenticityPolicy` (`AssignmentAuthenticityPolicy.cs`)** (`[AC-2]`, `[AC-9]`, `[DR-14]`):
-   - Pure domain policy evaluating `(TestRunSnapshots, SolutionFileModifyDateTimesUtc, AssignmentTestIds)` ordered chronologically up to first 100% completion:
+10. **`AssignmentAuthenticityPolicy` (`AssignmentAuthenticityPolicy.cs`) & `SolutionCodeDeltaCalculator` (`SolutionCodeDeltaCalculator.cs`)** (`[AC-2]`, `[AC-9]`, `[DR-14]`):
+   - Pure domain policy evaluating `(TestRunSnapshots, SolutionFileModifyDateTimesUtc, AssignmentTestIds, BaselineSolutionFiles, CompletionSolutionFiles)` ordered chronologically up to first 100% completion:
      - First test run serves as the baseline (files saved `<= firstRunTimeUtc + 2s` are consumed with the baseline).
-     - Requires `ElapsedTime >= 10 min` (`firstCompletionUtc - firstRunTimeUtc`) AND at least `Math.Min(2, totalAssignmentTests)` post-baseline hybrid progress runs (runs where cumulative passing tests strictly increase OR at least one `SolutionFile` was modified within `+2s` of the run).
+     - `SolutionCodeDeltaCalculator` computes meaningful added/modified LOC between baseline and completion student/team files (ignoring blank/whitespace-only lines, solo `{`/`}` lines, and teacher solution files, without language-specific comment stripping).
+     - Computes `RequiredElapsedTime = Clamp(Max(2m + locDelta * 10s, 2m + testCount * 45s), 5m, 20m)` and `RequiredProgressRuns` (`1` when `RequiredElapsedTime < 10m`, else `2`, capped by `testCount` only when no solution files exist).
+     - Requires `ElapsedTime >= RequiredElapsedTime` AND `ProgressRunsCount >= RequiredProgressRuns` (post-baseline hybrid progress runs where cumulative passing tests strictly increase OR at least one `SolutionFile` was modified within `+2s` of the run).
 
 11. **`CourseGamificationConfig` (`CourseGamificationConfig.cs`)**:
    - Adds `RequireAuthenticCompletion` (default `true`).
@@ -417,7 +419,9 @@ flowchart TD
 - `POST api/courses/{courseId}/gamification/authenticity/reclaim` (`[Authorize(Roles = Role.Constants.Lector)]`):
   - Applies retroactive XP reclamation and returns `RetroactiveAuthenticityReclaimPreviewDto` (`Applied = true`).
 - `GET api/assignments/{assignmentId}/foruser/{userId}` and `/forteam/{teamId}`:
-  - Populates `AssignmentDetailModel.Authenticity` when all tests are passing (diagnostic counts/minutes populated only when `IsLector()` is true).
+  - Populates `AssignmentDetailModel.Authenticity` when all tests are passing (diagnostic counts, required thresholds, elapsed minutes, and LOC delta populated only when `IsLector()` is true).
+- `GET api/courses/{courseId}/chapters/{chapterCode}/users/{userId}/summary`:
+  - Populates `AssignmentSummaryModel.IsAuthentic` (`null` when incomplete, `true` when authentic, `false` when non-authentic) for both teachers and students.
 
 ---
 
@@ -471,6 +475,8 @@ flowchart TD
    - Calls `gamificationService.getClassLeaderboard(courseId, periodId, perspectiveUserId)`.
    - Displays a personal contribution callout banner when an entry has `isCurrentUserClass && currentUserContribution != null` showing the student's class name and their personal contribution in score points (`currentUserContribution` pts), without exposing internal bracket multipliers.
    - Highlights the student's class card (`isCurrentUserClass`) with a `"Your Class"` badge and displays only `Class Score` (`classScore pts`) and participating student count (`Average XP`, `Total XP`, and `Total Green Tests` are not displayed on the cards).
+7. **`AssignmentSummaryComponent` (`src/app/components/assignmentsummary/assignmentsummary.component.ts` & `.html`)**:
+   - Displays a `⚠️ Non-authentic` warning badge (`[data-testid="assignment-non-authentic-badge"]`) for both teachers and students when `model.isAuthentic === false` (without exposing numeric thresholds).
 
 ---
 

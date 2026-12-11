@@ -110,6 +110,22 @@ public class Assignment : AggregateRoot
         return _tests?.Select(t => t.Id).ToHashSet() ?? [];
     }
 
+    public bool AreAllTestsPassed(IEnumerable<TestResult> testResults)
+    {
+        HashSet<int> assignmentTestIds = GetTestIds();
+        if (assignmentTestIds.Count == 0 || testResults == null)
+        {
+            return false;
+        }
+
+        var passedTestIds = testResults
+            .Where(r => r != null && r.Passed)
+            .Select(r => r.TestId)
+            .ToHashSet();
+
+        return assignmentTestIds.IsSubsetOf(passedTestIds);
+    }
+
     public Test FindTestByName(string testName)
     {
         if (string.IsNullOrWhiteSpace(testName) || _tests == null)

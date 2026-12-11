@@ -5,6 +5,12 @@ using Guts.Domain.TestRunAggregate;
 
 namespace Guts.Domain.GamificationAggregate;
 
+public sealed record AssignmentCompletionWindow(
+    DateTime FirstRunTimeUtc,
+    DateTime FirstCompletionTimeUtc,
+    DateTime BaselineCutoffUtc,
+    DateTime CompletionCutoffUtc);
+
 public sealed record AssignmentAuthenticityAssessment(
     bool IsCompleted,
     bool IsAuthentic,
@@ -13,12 +19,20 @@ public sealed record AssignmentAuthenticityAssessment(
     TimeSpan ElapsedTime,
     DateTime? FirstActivityUtc,
     DateTime? FirstCompletionUtc,
-    bool UsedFallbackProgressCount);
+    bool UsedFallbackProgressCount,
+    int RequiredProgressRuns = 0,
+    TimeSpan RequiredElapsedTime = default,
+    int SolutionFileLocDelta = 0,
+    bool HasSolutionFiles = false);
 
 public static class AssignmentAuthenticityPolicy
 {
-    public const int MinimumProgressRunsAfterBaseline = 2;
-    public static readonly TimeSpan MinimumElapsedTime = TimeSpan.FromMinutes(10);
+    public const int SecondsPerMeaningfulLoc = 10;
+    public const int SecondsPerTest = 45;
+    public static readonly TimeSpan BaseComprehensionOverhead = TimeSpan.FromMinutes(2);
+    public static readonly TimeSpan MinimumEstimatedDuration = TimeSpan.FromMinutes(5);
+    public static readonly TimeSpan MaximumEstimatedDuration = TimeSpan.FromMinutes(20);
+    public static readonly TimeSpan TwoProgressRunsMinDuration = TimeSpan.FromMinutes(10);
     public static readonly TimeSpan SolutionFileCorrelationTolerance = TimeSpan.FromSeconds(2);
 
     private static readonly AssignmentAuthenticityAssessment NotCompleted = new(
@@ -29,22 +43,89 @@ public static class AssignmentAuthenticityPolicy
         ElapsedTime: TimeSpan.Zero,
         FirstActivityUtc: null,
         FirstCompletionUtc: null,
-        UsedFallbackProgressCount: false);
+        UsedFallbackProgressCount: false,
+        RequiredProgressRuns: 0,
+        RequiredElapsedTime: TimeSpan.Zero,
+        SolutionFileLocDelta: 0,
+        HasSolutionFiles: false);
+
+    public static AssignmentCompletionWindow FindCompletionWindow(
+        IReadOnlyCollection<TestRunSnapshot> runs,
+        IReadOnlySet<int> assignmentTestIds)
+    {
+        if (runs == null || runs.Count == 0 || assignmentTestIds == null || assignmentTestIds.Count == 0)
+        {
+            return null;
+        }
+
+        List<TestRunSnapshot> orderedRuns = OrderRuns(runs);
+        var cumulativeState = new Dictionary<int, bool>();
+        DateTime firstRunTimeUtc = NormalizeUtc(orderedRuns[0].CreateDateTime);
+
+        for (int i = 0; i < orderedRuns.Count; i++)
+        {
+            TestRunSnapshot run = orderedRuns[i];
+            ApplyRunResults(run.Results, cumulativeState, assignmentTestIds);
+            if (CountPassedTests(cumulativeState, assignmentTestIds) == assignmentTestIds.Count)
+            {
+                DateTime firstCompletionTimeUtc = NormalizeUtc(run.CreateDateTime);
+                return new AssignmentCompletionWindow(
+                    firstRunTimeUtc,
+                    firstCompletionTimeUtc,
+                    firstRunTimeUtc.Add(SolutionFileCorrelationTolerance),
+                    firstCompletionTimeUtc.Add(SolutionFileCorrelationTolerance));
+            }
+        }
+
+        return null;
+    }
+
+    public static (TimeSpan RequiredElapsedTime, int RequiredProgressRuns) CalculateThresholds(
+        int solutionFileLocDelta,
+        int assignmentTestCount,
+        bool hasSolutionFiles)
+    {
+        int safeLocDelta = Math.Max(0, solutionFileLocDelta);
+        int safeTestCount = Math.Max(0, assignmentTestCount);
+
+        TimeSpan locDuration = BaseComprehensionOverhead + TimeSpan.FromSeconds(safeLocDelta * SecondsPerMeaningfulLoc);
+        TimeSpan testDuration = BaseComprehensionOverhead + TimeSpan.FromSeconds(safeTestCount * SecondsPerTest);
+        TimeSpan rawDuration = locDuration > testDuration ? locDuration : testDuration;
+
+        TimeSpan requiredElapsedTime = rawDuration;
+        if (requiredElapsedTime < MinimumEstimatedDuration)
+        {
+            requiredElapsedTime = MinimumEstimatedDuration;
+        }
+        else if (requiredElapsedTime > MaximumEstimatedDuration)
+        {
+            requiredElapsedTime = MaximumEstimatedDuration;
+        }
+
+        int baseRequiredRuns = requiredElapsedTime < TwoProgressRunsMinDuration
+            ? 1
+            : 2;
+
+        int requiredProgressRuns = hasSolutionFiles
+            ? baseRequiredRuns
+            : Math.Min(baseRequiredRuns, safeTestCount);
+
+        return (requiredElapsedTime, requiredProgressRuns);
+    }
 
     public static AssignmentAuthenticityAssessment Evaluate(
         IReadOnlyCollection<TestRunSnapshot> runs,
         IReadOnlyCollection<DateTime> solutionFileModifyDateTimesUtc,
-        IReadOnlySet<int> assignmentTestIds)
+        IReadOnlySet<int> assignmentTestIds,
+        IReadOnlyCollection<SolutionFileContent> baselineSolutionFiles = null,
+        IReadOnlyCollection<SolutionFileContent> completionSolutionFiles = null)
     {
         if (runs == null || runs.Count == 0 || assignmentTestIds == null || assignmentTestIds.Count == 0)
         {
             return NotCompleted;
         }
 
-        List<TestRunSnapshot> orderedRuns = runs
-            .OrderBy(r => NormalizeUtc(r.CreateDateTime))
-            .ThenBy(r => r.TestRunId)
-            .ToList();
+        List<TestRunSnapshot> orderedRuns = OrderRuns(runs);
 
         List<DateTime> orderedFileTimes = (solutionFileModifyDateTimesUtc ?? [])
             .Select(NormalizeUtc)
@@ -84,8 +165,20 @@ public static class AssignmentAuthenticityPolicy
             ? firstCompletionTimeUtc.Value - firstRunTimeUtc
             : TimeSpan.Zero;
 
-        int requiredProgressRuns = Math.Min(MinimumProgressRunsAfterBaseline, assignmentTestIds.Count);
-        bool isAuthentic = progressRunsAfterBaseline >= requiredProgressRuns && elapsedTime >= MinimumElapsedTime;
+        bool hasSolutionFiles = orderedFileTimes.Count > 0 ||
+                                (baselineSolutionFiles?.Count ?? 0) > 0 ||
+                                (completionSolutionFiles?.Count ?? 0) > 0;
+
+        int locDelta = firstCompletionTimeUtc.Value > firstRunTimeUtc
+            ? SolutionCodeDeltaCalculator.CalculateMeaningfulLocDelta(baselineSolutionFiles, completionSolutionFiles)
+            : 0;
+
+        (TimeSpan requiredElapsedTime, int requiredProgressRuns) = CalculateThresholds(
+            locDelta,
+            assignmentTestIds.Count,
+            hasSolutionFiles);
+
+        bool isAuthentic = progressRunsAfterBaseline >= requiredProgressRuns && elapsedTime >= requiredElapsedTime;
 
         return new AssignmentAuthenticityAssessment(
             IsCompleted: true,
@@ -95,7 +188,19 @@ public static class AssignmentAuthenticityPolicy
             ElapsedTime: elapsedTime,
             FirstActivityUtc: firstRunTimeUtc,
             FirstCompletionUtc: firstCompletionTimeUtc.Value,
-            UsedFallbackProgressCount: codeChangeRunsAfterBaseline == 0);
+            UsedFallbackProgressCount: codeChangeRunsAfterBaseline == 0,
+            RequiredProgressRuns: requiredProgressRuns,
+            RequiredElapsedTime: requiredElapsedTime,
+            SolutionFileLocDelta: locDelta,
+            HasSolutionFiles: hasSolutionFiles);
+    }
+
+    private static List<TestRunSnapshot> OrderRuns(IReadOnlyCollection<TestRunSnapshot> runs)
+    {
+        return runs
+            .OrderBy(r => NormalizeUtc(r.CreateDateTime))
+            .ThenBy(r => r.TestRunId)
+            .ToList();
     }
 
     private static (int ProgressRunsAfterBaseline, int CodeChangeRunsAfterBaseline, DateTime? FirstCompletionTimeUtc)

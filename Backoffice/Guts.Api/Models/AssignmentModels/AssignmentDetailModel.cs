@@ -27,4 +27,8 @@ public class AssignmentAuthenticityModel
     public int? ProgressRunsCount { get; set; }
     public int? ElapsedMinutes { get; set; }
     public bool? UsedFallbackProgressCount { get; set; }
+    public int? RequiredProgressRunsCount { get; set; }
+    public int? RequiredElapsedMinutes { get; set; }
+    public int? SolutionFileLocDelta { get; set; }
+    public bool? HasSolutionFiles { get; set; }
 }

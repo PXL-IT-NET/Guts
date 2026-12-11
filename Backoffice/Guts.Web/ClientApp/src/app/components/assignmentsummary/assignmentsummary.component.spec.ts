@@ -5,6 +5,7 @@ import {
   createActivatedRouteProvider,
   createRouterSpy,
 } from "../../testing/test-helpers";
+import { AssignmentSummaryModel } from "../../viewmodels/assignmentsummary.model";
 import { AssignmentSummaryComponent } from "./assignmentsummary.component";
 
 describe("AssignmentSummaryComponent", () => {
@@ -52,6 +53,33 @@ describe("AssignmentSummaryComponent", () => {
       ["courses", 3, "projects", "Topic1", "testresults"],
       { queryParams: { assignmentId: 7 } },
     );
+  });
+
+  it("showNonAuthenticBadge should be true only when isAuthentic is false", () => {
+    component.model = new AssignmentSummaryModel({
+      assignmentId: 7,
+      code: "Ex1",
+      description: "Exercise 1",
+      numberOfTests: 2,
+      numberOfPassedTests: 2,
+      numberOfFailedTests: 0,
+      numberOfUsers: 1,
+      tests: [],
+      isAuthentic: false,
+    });
+    expect(component.showNonAuthenticBadge).toBeTrue();
+
+    component.model = new AssignmentSummaryModel({
+      ...component.model,
+      isAuthentic: true,
+    });
+    expect(component.showNonAuthenticBadge).toBeFalse();
+
+    component.model = new AssignmentSummaryModel({
+      ...component.model,
+      isAuthentic: null,
+    });
+    expect(component.showNonAuthenticBadge).toBeFalse();
   });
 });
 

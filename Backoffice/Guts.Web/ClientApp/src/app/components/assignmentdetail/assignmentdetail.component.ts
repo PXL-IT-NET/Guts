@@ -108,7 +108,31 @@ export class AssignmentDetailComponent implements OnChanges {
       return "";
     }
     const count = auth.progressRunsCount ?? 0;
+    if (auth.requiredProgressRunsCount != null) {
+      return `${count}/${auth.requiredProgressRunsCount} progress runs`;
+    }
     return `${count} ${count === 1 ? "progress run" : "progress runs"}`;
+  }
+
+  public get authenticityDiagnosticsSummary(): string {
+    const auth = this.model.authenticity;
+    if (!auth) {
+      return "";
+    }
+    const elapsed = auth.elapsedMinutes ?? 0;
+    const timePart =
+      auth.requiredElapsedMinutes != null
+        ? `${elapsed}m/${auth.requiredElapsedMinutes}m elapsed`
+        : `${elapsed}m`;
+
+    let codePart = "";
+    if (auth.hasSolutionFiles === false) {
+      codePart = ", no solution files";
+    } else if (auth.solutionFileLocDelta != null) {
+      codePart = `, ${auth.solutionFileLocDelta} LOC delta`;
+    }
+
+    return `${this.authenticityMetricLabel}, ${timePart}${codePart}`;
   }
 
   ngOnChanges(_changes: SimpleChanges) {

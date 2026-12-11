@@ -356,6 +356,10 @@ test.describe("Assignment Test Run Timeline", () => {
             progressRunsCount: 1,
             elapsedMinutes: 2,
             usedFallbackProgressCount: false,
+            requiredProgressRunsCount: 2,
+            requiredElapsedMinutes: 12,
+            solutionFileLocDelta: 60,
+            hasSolutionFiles: true,
           },
         }),
       });
@@ -365,7 +369,9 @@ test.describe("Assignment Test Run Timeline", () => {
     const teacherBadge = teacherPage.getByTestId("assignment-authenticity-badge");
     await expect(teacherBadge).toBeVisible();
     await expect(teacherBadge).toContainText("Non-Authentic Completion");
-    await expect(teacherBadge).toContainText("1 progress run, 2m");
+    await expect(teacherBadge).toContainText(
+      "1/2 progress runs, 2m/12m elapsed, 60 LOC delta",
+    );
 
     await setupCourseApiMocks(studentPage);
     await studentPage.route("**/api/assignments/101/foruser/202/timeline**", async (route) => {
@@ -392,6 +398,10 @@ test.describe("Assignment Test Run Timeline", () => {
             progressRunsCount: null,
             elapsedMinutes: null,
             usedFallbackProgressCount: null,
+            requiredProgressRunsCount: null,
+            requiredElapsedMinutes: null,
+            solutionFileLocDelta: null,
+            hasSolutionFiles: null,
           },
         }),
       });
@@ -401,8 +411,8 @@ test.describe("Assignment Test Run Timeline", () => {
     const studentBadge = studentPage.getByTestId("assignment-authenticity-badge");
     await expect(studentBadge).toBeVisible();
     await expect(studentBadge).toContainText("Completed without Authentic Completion Bonus");
-    await expect(studentBadge).not.toContainText("1 progress run");
-    await expect(studentBadge).not.toContainText("10 min");
-    await expect(studentBadge).not.toContainText("2 runs");
+    await expect(studentBadge).not.toContainText("progress runs");
+    await expect(studentBadge).not.toContainText("LOC delta");
+    await expect(studentBadge).not.toContainText("12m");
   });
 });

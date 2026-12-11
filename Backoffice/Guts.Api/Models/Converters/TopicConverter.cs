@@ -73,6 +73,7 @@ public class TopicConverter : ITopicConverter
         {
             assignmentSummaryModel.NumberOfPassedTests = matchingResult.TestResults.Count(result => result.Passed);
             assignmentSummaryModel.NumberOfFailedTests = matchingResult.TestResults.Count(result => !result.Passed);
+            assignmentSummaryModel.IsAuthentic = matchingResult.IsAuthentic;
         }
         return assignmentSummaryModel;
     }

@@ -34,6 +34,10 @@ export class AssignmentSummaryComponent {
     this.topicCode = "";
   }
 
+  public get showNonAuthenticBadge(): boolean {
+    return this.model.isAuthentic === false;
+  }
+
   public navigateToDetail(): void {
     if (this.topicType === "chapter") {
       void this.router.navigate(

@@ -316,6 +316,7 @@ describe("AssignmentDetailComponent", () => {
     );
     expect(component.hasAuthenticityDiagnostics).toBeTrue();
     expect(component.authenticityMetricLabel).toBe("1 progress run");
+    expect(component.authenticityDiagnosticsSummary).toBe("1 progress run, 2m");
 
     component.model = new AssignmentDetailModel(
       createDetail({
@@ -324,11 +325,38 @@ describe("AssignmentDetailComponent", () => {
           isAuthentic: true,
           codeChangeRunsCount: 2,
           progressRunsCount: 2,
-          elapsedMinutes: 12,
+          elapsedMinutes: 8,
           usedFallbackProgressCount: false,
+          requiredProgressRunsCount: 2,
+          requiredElapsedMinutes: 12,
+          solutionFileLocDelta: 60,
+          hasSolutionFiles: true,
         },
       }),
     );
-    expect(component.authenticityMetricLabel).toBe("2 progress runs");
+    expect(component.authenticityMetricLabel).toBe("2/2 progress runs");
+    expect(component.authenticityDiagnosticsSummary).toBe(
+      "2/2 progress runs, 8m/12m elapsed, 60 LOC delta",
+    );
+
+    component.model = new AssignmentDetailModel(
+      createDetail({
+        authenticity: {
+          isCompleted: true,
+          isAuthentic: false,
+          codeChangeRunsCount: 0,
+          progressRunsCount: 1,
+          elapsedMinutes: 4,
+          usedFallbackProgressCount: true,
+          requiredProgressRunsCount: 2,
+          requiredElapsedMinutes: 5,
+          solutionFileLocDelta: 0,
+          hasSolutionFiles: false,
+        },
+      }),
+    );
+    expect(component.authenticityDiagnosticsSummary).toBe(
+      "1/2 progress runs, 4m/5m elapsed, no solution files",
+    );
   });
 });

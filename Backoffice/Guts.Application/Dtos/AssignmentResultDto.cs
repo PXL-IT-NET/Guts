@@ -7,4 +7,5 @@ public class AssignmentResultDto
 {
     public int AssignmentId { get; set; }
     public IList<TestResult> TestResults { get; set; }
+    public bool? IsAuthentic { get; set; }
 }

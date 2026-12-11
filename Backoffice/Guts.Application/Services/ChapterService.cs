@@ -72,6 +72,19 @@ internal class ChapterService(
         foreach (var assignment in chapter.Assignments)
         {
             var dto = await assignmentService.GetResultsForUserAsync(assignment.Id, userId, dateUtc);
+            if (assignment.AreAllTestsPassed(dto.TestResults))
+            {
+                var assessment = await assignmentService.EvaluateAuthenticityForUserAsync(
+                    assignment.Id,
+                    userId,
+                    assignment.GetTestIds(),
+                    dateUtc);
+                if (assessment is { IsCompleted: true })
+                {
+                    dto.IsAuthentic = assessment.IsAuthentic;
+                }
+            }
+
             results.Add(dto);
         }
 

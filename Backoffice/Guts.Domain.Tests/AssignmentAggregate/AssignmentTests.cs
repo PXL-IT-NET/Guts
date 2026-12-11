@@ -348,4 +348,38 @@ public class AssignmentTests
 
         Assert.That(testRun.TestResults, Is.Empty);
     }
+
+    [Test]
+    public void AreAllTestsPassed_WhenAllAssignmentTestsPass_ShouldReturnTrue()
+    {
+        var assignment = new Assignment { Id = 15 };
+        assignment.AddTest("Test_One", id: 101);
+        assignment.AddTest("Test_Two", id: 102);
+
+        var results = new[]
+        {
+            new Guts.Domain.TestRunAggregate.TestResult { TestId = 101, Passed = true },
+            new Guts.Domain.TestRunAggregate.TestResult { TestId = 102, Passed = true }
+        };
+
+        Assert.That(assignment.AreAllTestsPassed(results), Is.True);
+    }
+
+    [Test]
+    public void AreAllTestsPassed_WhenAnyTestFailsOrMissingOrAssignmentHasNoTests_ShouldReturnFalse()
+    {
+        var assignmentWithoutTests = new Assignment { Id = 1 };
+        Assert.That(assignmentWithoutTests.AreAllTestsPassed([new Guts.Domain.TestRunAggregate.TestResult { TestId = 1, Passed = true }]), Is.False);
+
+        var assignment = new Assignment { Id = 15 };
+        assignment.AddTest("Test_One", id: 101);
+        assignment.AddTest("Test_Two", id: 102);
+
+        Assert.That(assignment.AreAllTestsPassed(null), Is.False);
+        Assert.That(assignment.AreAllTestsPassed([new Guts.Domain.TestRunAggregate.TestResult { TestId = 101, Passed = true }]), Is.False);
+        Assert.That(assignment.AreAllTestsPassed([
+            new Guts.Domain.TestRunAggregate.TestResult { TestId = 101, Passed = true },
+            new Guts.Domain.TestRunAggregate.TestResult { TestId = 102, Passed = false }
+        ]), Is.False);
+    }
 }

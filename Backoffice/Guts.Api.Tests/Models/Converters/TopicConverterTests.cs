@@ -86,6 +86,25 @@ internal class TopicConverterTests
     }
 
     [Test]
+    public void ToTopicSummaryModel_ShouldMapIsAuthenticFromAssignmentResults()
+    {
+        var chapter = new ChapterBuilder().WithId().WithAssignments(3, 1).Build();
+        var assignments = chapter.Assignments.ToList();
+        var results = new List<AssignmentResultDto>
+        {
+            new() { AssignmentId = assignments[0].Id, TestResults = [], IsAuthentic = true },
+            new() { AssignmentId = assignments[1].Id, TestResults = [], IsAuthentic = false },
+            new() { AssignmentId = assignments[2].Id, TestResults = [], IsAuthentic = null }
+        };
+
+        var model = _converter.ToTopicSummaryModel(chapter, results);
+
+        Assert.That(model.AssignmentSummaries.First(s => s.AssignmentId == assignments[0].Id).IsAuthentic, Is.True);
+        Assert.That(model.AssignmentSummaries.First(s => s.AssignmentId == assignments[1].Id).IsAuthentic, Is.False);
+        Assert.That(model.AssignmentSummaries.First(s => s.AssignmentId == assignments[2].Id).IsAuthentic, Is.Null);
+    }
+
+    [Test]
     public void ToTopicSummaryModel_ShouldThrowArgumentExceptionWhenAssignmentsAreMissing()
     {
         //Arrange

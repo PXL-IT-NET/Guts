@@ -18,7 +18,7 @@ internal class AssignmentAuthenticityService(
     IProjectTeamRepository projectTeamRepository,
     ITopicRepository topicRepository) : IAssignmentAuthenticityService
 {
-    public async Task<AssignmentAuthenticityAssessment> EvaluateForUserAsync(
+    public Task<AssignmentAuthenticityAssessment> EvaluateForUserAsync(
         int assignmentId,
         int userId,
         IReadOnlySet<int> assignmentTestIds,
@@ -27,15 +27,16 @@ internal class AssignmentAuthenticityService(
         Contracts.Require(assignmentId > 0, "AssignmentId must be positive.");
         Contracts.Require(userId > 0, "UserId must be positive.");
 
-        IReadOnlyList<TestRunSnapshot> runs =
-            await testRunRepository.GetUserTestRunSnapshotsForAssignmentAsync(assignmentId, userId, upToDateUtc);
-        IReadOnlyList<DateTime> fileModifyTimes =
-            await solutionFileRepository.GetModifyDateTimesForUserAsync(assignmentId, userId, upToDateUtc);
-
-        return AssignmentAuthenticityPolicy.Evaluate(runs, fileModifyTimes, assignmentTestIds);
+        return AssignmentAuthenticityEvaluator.EvaluateForUserAsync(
+            testRunRepository,
+            solutionFileRepository,
+            assignmentId,
+            userId,
+            assignmentTestIds,
+            upToDateUtc);
     }
 
-    public async Task<AssignmentAuthenticityAssessment> EvaluateForTeamAsync(
+    public Task<AssignmentAuthenticityAssessment> EvaluateForTeamAsync(
         int assignmentId,
         int teamId,
         IReadOnlySet<int> assignmentTestIds,
@@ -44,12 +45,13 @@ internal class AssignmentAuthenticityService(
         Contracts.Require(assignmentId > 0, "AssignmentId must be positive.");
         Contracts.Require(teamId > 0, "TeamId must be positive.");
 
-        IReadOnlyList<TestRunSnapshot> runs =
-            await testRunRepository.GetTeamTestRunSnapshotsForAssignmentAsync(assignmentId, teamId, upToDateUtc);
-        IReadOnlyList<DateTime> fileModifyTimes =
-            await solutionFileRepository.GetModifyDateTimesForTeamAsync(assignmentId, teamId, upToDateUtc);
-
-        return AssignmentAuthenticityPolicy.Evaluate(runs, fileModifyTimes, assignmentTestIds);
+        return AssignmentAuthenticityEvaluator.EvaluateForTeamAsync(
+            testRunRepository,
+            solutionFileRepository,
+            assignmentId,
+            teamId,
+            assignmentTestIds,
+            upToDateUtc);
     }
 
     public async Task<AssignmentAuthenticityAssessment> EvaluateForAssignmentCompletionAsync(
