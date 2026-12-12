@@ -53,6 +53,7 @@ internal class ProjectTeamDbRepository : BaseDbRepository<IProjectTeam, ProjectT
             .ThenInclude(tu => tu.User)
             .Include(pta => pta.ProjectAssessment)
             .Include(pta => pta.Peers)
+            .Include(pta => pta.ExcludedPeers)
             .Include(pta => pta.PeerAssessments)
             .ToListAsync();
 
@@ -83,6 +84,7 @@ internal class ProjectTeamDbRepository : BaseDbRepository<IProjectTeam, ProjectT
             .ThenInclude(tu => tu.User)
             .Include(pta => pta.ProjectAssessment)
             .Include(pta => pta.Peers)
+            .Include(pta => pta.ExcludedPeers)
             .Include(pta => pta.PeerAssessments)
             .ThenInclude(pa => pa.User)
             .Include(pta => pta.PeerAssessments)

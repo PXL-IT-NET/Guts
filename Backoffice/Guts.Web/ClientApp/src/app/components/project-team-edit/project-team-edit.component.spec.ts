@@ -283,6 +283,77 @@ describe("ProjectTeamEditComponent", () => {
       expect(modalRefSpy.hide).toHaveBeenCalled();
     });
   });
+
+  describe("peer inclusion in completed assessments", () => {
+    it("should show completed assessment only for missing members, warn on reopen, and persist inclusion", () => {
+      const completedAssessment = new ProjectAssessmentModel({
+        id: 60,
+        description: "Sprint 2 (Completed)",
+        openOnUtc: new Date(Date.now() - 86400000 * 5),
+        deadlineUtc: new Date(Date.now() - 86400000),
+        teamStatus: new ProjectTeamAssessmentStatusModel(),
+      });
+      projectAssessmentServiceSpy.getAssessmentsOfProject.and.returnValue(
+        of(GetResult.success([completedAssessment])),
+      );
+      projectTeamAssessmentServiceSpy.getStatusOfProjectTeamAssessment.and.returnValue(
+        of(
+          GetResult.success(
+            new ProjectTeamAssessmentStatusModel({
+              id: 2,
+              teamId: 10,
+              isComplete: true,
+              peersThatNeedToEvaluateOthers: [],
+              peerIds: [100], // Alice included; Bob (101) joined late and is missing
+            }),
+          ),
+        ),
+      );
+
+      component.ngOnInit();
+
+      expect(component.incompleteAssessments).toHaveSize(0);
+      expect(component.openedAssessments).toHaveSize(1);
+      expect(
+        component.getManageableAssessmentsForMember({
+          userId: 100,
+          name: "Alice",
+        }),
+      ).toHaveSize(0);
+      expect(
+        component.getManageableAssessmentsForMember({
+          userId: 101,
+          name: "Bob",
+        }),
+      ).toEqual([completedAssessment]);
+
+      component.togglePeerInclusion(
+        completedAssessment,
+        { userId: 101, name: "Bob" },
+        true,
+      );
+      expect(component.hasPeerInclusionChanges).toBeTrue();
+
+      const confirmSpy = spyOn(window, "confirm").and.returnValue(true);
+      projectTeamAssessmentServiceSpy.setPeerInclusion.and.returnValue(
+        of(PostResult.success()),
+      );
+
+      component.onSubmit();
+
+      expect(confirmSpy).toHaveBeenCalled();
+      expect(confirmSpy.calls.mostRecent().args[0]).toContain(
+        "- 'Sprint 2 (Completed)': include Bob (reopens completed assessment)",
+      );
+      expect(confirmSpy.calls.mostRecent().args[0]).toContain(
+        "Reopening a completed assessment preserves all existing peer evaluations",
+      );
+      expect(
+        projectTeamAssessmentServiceSpy.setPeerInclusion,
+      ).toHaveBeenCalledWith(60, 10, 101, true);
+      expect(modalRefSpy.hide).toHaveBeenCalled();
+    });
+  });
 });
 
 

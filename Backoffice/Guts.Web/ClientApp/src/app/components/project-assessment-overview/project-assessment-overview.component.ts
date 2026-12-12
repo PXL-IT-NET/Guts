@@ -14,6 +14,10 @@ import {
 import { ProjectAssessmentService } from "src/app/services/project.assessment.service";
 import { IProjectDetailsModel } from "src/app/viewmodels/project.model";
 import {
+  ITeamDetailsModel,
+  ITeamMemberModel,
+} from "src/app/viewmodels/team.model";
+import {
   ProjectAssessmentModel,
 } from "src/app/viewmodels/projectassessment.model";
 import { UserProfile } from "src/app/viewmodels/user.model";
@@ -86,6 +90,10 @@ export class ProjectAssessmentOverviewComponent implements OnInit {
     this._activePeriod.set(v);
   }
 
+  private readonly _teamsDetails = signal<ITeamDetailsModel[]>([]);
+  private currentCourseId = 0;
+  private currentProjectCode = "";
+
   public modalRef: BsModalRef;
 
   constructor(
@@ -106,6 +114,14 @@ export class ProjectAssessmentOverviewComponent implements OnInit {
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe((profile) => {
         this.userProfile = profile;
+        if (
+          profile.isLector() &&
+          this.currentCourseId &&
+          this.currentProjectCode &&
+          this._teamsDetails().length === 0
+        ) {
+          this.loadTeamsDetails(this.currentCourseId, this.currentProjectCode);
+        }
       });
 
 
@@ -113,6 +129,11 @@ export class ProjectAssessmentOverviewComponent implements OnInit {
     this.route.params.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((params) => {
       let courseId = +this.route.parent.snapshot.params["courseId"];
       let projectCode = this.route.snapshot.params["code"];
+      this.currentCourseId = courseId;
+      this.currentProjectCode = projectCode;
+      if (this.userProfile.isLector()) {
+        this.loadTeamsDetails(courseId, projectCode);
+      }
       this.projectService
         .getProjectDetails(courseId, projectCode)
         .pipe(takeUntilDestroyed(this.destroyRef))
@@ -227,6 +248,42 @@ export class ProjectAssessmentOverviewComponent implements OnInit {
           );
         }
       });
+  }
+
+  private loadTeamsDetails(courseId: number, projectCode: string) {
+    const teams$ = this.projectService.getTeams?.(courseId, projectCode);
+    if (!teams$) {
+      return;
+    }
+    teams$
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((teamsResult) => {
+        if (teamsResult?.success) {
+          this._teamsDetails.set(teamsResult.value || []);
+        }
+      });
+  }
+
+  public getMissingMembers(
+    assessment: ProjectAssessmentModel,
+  ): ITeamMemberModel[] {
+    if (!assessment.isAfterOpenOn || !assessment.teamStatus?.id) {
+      return [];
+    }
+    const selectedTeam = this._teamsDetails().find(
+      (t) => t.id === this.selectedTeamId,
+    );
+    if (!selectedTeam?.members?.length) {
+      return [];
+    }
+    const peerIds = assessment.teamStatus.peerIds || [];
+    return selectedTeam.members.filter((m) => !peerIds.includes(m.userId));
+  }
+
+  public getMissingMemberNames(assessment: ProjectAssessmentModel): string {
+    return this.getMissingMembers(assessment)
+      .map((m) => m.name)
+      .join(", ");
   }
 
   public deleteAssessment(assessment: ProjectAssessmentModel) {

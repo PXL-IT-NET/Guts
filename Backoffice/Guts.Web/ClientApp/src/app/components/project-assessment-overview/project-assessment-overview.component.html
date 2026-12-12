@@ -93,6 +93,19 @@
                       </div>
                     }
                     @if (
+                      userProfile.isLector() &&
+                      activePeriod &&
+                      getMissingMembers(assessment).length > 0
+                    ) {
+                      <div
+                        class="small text-warning-emphasis mt-1"
+                        data-testid="missing-peers-notice"
+                      >
+                        <span class="bi-exclamation-triangle me-1"></span>
+                        <span>Not included: {{ getMissingMemberNames(assessment) }}</span>
+                      </div>
+                    }
+                    @if (
                       assessment.isAfterOpenOn &&
                       !assessment.teamStatus.isComplete &&
                       userProfile.isMemberOf(assessment.teamStatus.teamId) &&

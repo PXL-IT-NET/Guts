@@ -52,9 +52,10 @@
                 <span>Remove</span>
               </button>
             </div>
-            @if (incompleteAssessments.length > 0) {
+            @let manageableAssessments = getManageableAssessmentsForMember(member);
+            @if (manageableAssessments.length > 0) {
               <div class="mt-2 ps-2 border-start">
-                @for (assessment of incompleteAssessments; track assessment.id) {
+                @for (assessment of manageableAssessments; track assessment.id) {
                   <div class="form-check form-check-inline">
                     <input
                       class="form-check-input"
@@ -68,6 +69,9 @@
                       [for]="'peer-inclusion-' + assessment.id + '-' + member.userId"
                     >
                       Include in '{{ assessment.description }}'
+                      @if (assessment.teamStatus?.isComplete) {
+                        <span class="text-warning-emphasis"> (reopens completed assessment)</span>
+                      }
                     </label>
                   </div>
                 }

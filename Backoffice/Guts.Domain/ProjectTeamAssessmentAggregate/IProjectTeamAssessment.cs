@@ -16,6 +16,8 @@ public interface IProjectTeamAssessment : IEntity
 
     IReadOnlyCollection<User> Peers { get; }
 
+    IReadOnlyCollection<User> ExcludedPeers { get; }
+
     IReadOnlyCollection<IPeerAssessment> PeerAssessments { get; }
 
     bool IsComplete { get; }
@@ -27,6 +29,8 @@ public interface IProjectTeamAssessment : IEntity
     IReadOnlyList<IPeerAssessment> RemovePeer(int userId);
 
     void SetPeerInclusion(int userId, bool isIncluded);
+
+    bool SyncMissingTeamMembers();
 
     IPeerAssessment AddOrUpdatePeerAssessment(int userId, int subjectId,
         AssessmentScore cooperationScore, AssessmentScore contributionScore, AssessmentScore effortScore, 

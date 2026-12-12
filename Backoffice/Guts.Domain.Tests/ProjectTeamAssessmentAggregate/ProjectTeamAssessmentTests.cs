@@ -422,8 +422,121 @@ public class ProjectTeamAssessmentTests
         Assert.That(_projectTeamAssessment.Peers, Is.EquivalentTo(originalPeers));
         Assert.That(() => _projectTeamAssessment.AddPeer(newUser.Id), Throws.InstanceOf<ContractException>());
         Assert.That(() => _projectTeamAssessment.RemovePeer(removedUser.Id), Throws.InstanceOf<ContractException>());
-        Assert.That(() => _projectTeamAssessment.SetPeerInclusion(newUser.Id, true), Throws.InstanceOf<ContractException>());
         Assert.That(() => _projectTeamAssessment.SetPeerInclusion(originalPeers[^1].Id, false), Throws.InstanceOf<ContractException>());
+    }
+
+    [Test]
+    public void SetPeerInclusionTrue_CompletedAssessment_ShouldIncludeMissingMemberReopenAndPreserveExistingEvaluations()
+    {
+        //Arrange
+        Mock<IProjectTeam> teamMock = new ProjectTeamMockBuilder().WithId().WithMembers(2).Build();
+        _projectTeamAssessment = new ProjectTeamAssessmentBuilder()
+            .WithTeam(teamMock.Object)
+            .WithId()
+            .Build();
+        var originalPeers = _projectTeamAssessment.Peers.ToList();
+        foreach (User evaluator in originalPeers)
+        {
+            foreach (User subject in originalPeers)
+            {
+                _projectTeamAssessment.AddOrUpdatePeerAssessment(evaluator.Id, subject.Id,
+                    AssessmentScore.Average, AssessmentScore.Average, AssessmentScore.Average, string.Empty);
+            }
+        }
+        Assert.That(_projectTeamAssessment.IsComplete, Is.True);
+
+        var teamUsers = (IList<IProjectTeamUser>)_projectTeamAssessment.Team.TeamUsers;
+        User lateMember = new UserBuilder().Build();
+        var lateMemberMock = new Mock<IProjectTeamUser>();
+        lateMemberMock.SetupGet(m => m.UserId).Returns(lateMember.Id);
+        lateMemberMock.SetupGet(m => m.User).Returns(lateMember);
+        teamUsers.Add(lateMemberMock.Object);
+
+        //Act
+        _projectTeamAssessment.SetPeerInclusion(lateMember.Id, true);
+
+        //Assert
+        Assert.That(_projectTeamAssessment.IsComplete, Is.False);
+        Assert.That(_projectTeamAssessment.Peers, Does.Contain(lateMember));
+        Assert.That(_projectTeamAssessment.PeerAssessments, Has.Count.EqualTo(4));
+        Assert.That(_projectTeamAssessment.GetPeersThatNeedToEvaluateOthers(), Is.EquivalentTo(new[] { originalPeers[0], originalPeers[1], lateMember }));
+    }
+
+    [Test]
+    public void SetPeerInclusionFalse_IncompleteAssessment_ShouldTrackExcludedPeer_AndIncludeOrRemovePeerShouldClearExclusion()
+    {
+        //Arrange
+        Mock<IProjectTeam> teamMock = new ProjectTeamMockBuilder().WithId().WithMembers(3).Build();
+        _projectTeamAssessment = new ProjectTeamAssessmentBuilder()
+            .WithTeam(teamMock.Object)
+            .WithId()
+            .Build();
+        var users = _projectTeamAssessment.Team.TeamUsers.Select(tu => tu.User).ToList();
+        User user3 = users[2];
+
+        //Act 1: Teacher excludes user3
+        _projectTeamAssessment.SetPeerInclusion(user3.Id, false);
+        Assert.That(_projectTeamAssessment.ExcludedPeers.Select(p => p.Id), Is.EquivalentTo(new[] { user3.Id }));
+
+        //Act 2: Teacher re-includes user3 -> clears exclusion
+        _projectTeamAssessment.SetPeerInclusion(user3.Id, true);
+        Assert.That(_projectTeamAssessment.ExcludedPeers, Is.Empty);
+        Assert.That(_projectTeamAssessment.Peers, Does.Contain(user3));
+
+        //Act 3: Teacher excludes user3 again, then user3 leaves team (RemovePeer) -> clears exclusion
+        _projectTeamAssessment.SetPeerInclusion(user3.Id, false);
+        Assert.That(_projectTeamAssessment.ExcludedPeers.Select(p => p.Id), Is.EquivalentTo(new[] { user3.Id }));
+        _projectTeamAssessment.RemovePeer(user3.Id);
+        Assert.That(_projectTeamAssessment.ExcludedPeers, Is.Empty);
+    }
+
+    [Test]
+    public void SyncMissingTeamMembers_ShouldAddMissingNonExcludedMembersToIncompleteAndCompletedAssessments_AndSkipExcludedMembers()
+    {
+        //Arrange: 3-member team, user3 explicitly excluded, remaining 2 peers complete the assessment
+        Mock<IProjectTeam> teamMock = new ProjectTeamMockBuilder().WithId().WithMembers(3).Build();
+        _projectTeamAssessment = new ProjectTeamAssessmentBuilder()
+            .WithTeam(teamMock.Object)
+            .WithId()
+            .Build();
+        var users = _projectTeamAssessment.Team.TeamUsers.Select(tu => tu.User).ToList();
+        User user1 = users[0];
+        User user2 = users[1];
+        User excludedUser = users[2];
+
+        _projectTeamAssessment.SetPeerInclusion(excludedUser.Id, false);
+        foreach (User evaluator in new[] { user1, user2 })
+        {
+            foreach (User subject in new[] { user1, user2 })
+            {
+                _projectTeamAssessment.AddOrUpdatePeerAssessment(evaluator.Id, subject.Id,
+                    AssessmentScore.Average, AssessmentScore.Average, AssessmentScore.Average, string.Empty);
+            }
+        }
+        Assert.That(_projectTeamAssessment.IsComplete, Is.True);
+
+        // First sync with only excludedUser missing -> no changes
+        bool syncedWithoutLateMember = _projectTeamAssessment.SyncMissingTeamMembers();
+        Assert.That(syncedWithoutLateMember, Is.False);
+        Assert.That(_projectTeamAssessment.IsComplete, Is.True);
+
+        // Late member joins team after deadline
+        var teamUsers = (IList<IProjectTeamUser>)_projectTeamAssessment.Team.TeamUsers;
+        User lateMember = new UserBuilder().Build();
+        var lateMemberMock = new Mock<IProjectTeamUser>();
+        lateMemberMock.SetupGet(m => m.UserId).Returns(lateMember.Id);
+        lateMemberMock.SetupGet(m => m.User).Returns(lateMember);
+        teamUsers.Add(lateMemberMock.Object);
+
+        //Act: Sync triggered by deadline extension
+        bool syncedWithLateMember = _projectTeamAssessment.SyncMissingTeamMembers();
+
+        //Assert: lateMember added (reopening completed assessment), excludedUser stays excluded, existing evaluations preserved
+        Assert.That(syncedWithLateMember, Is.True);
+        Assert.That(_projectTeamAssessment.IsComplete, Is.False);
+        Assert.That(_projectTeamAssessment.Peers, Is.EquivalentTo(new[] { user1, user2, lateMember }));
+        Assert.That(_projectTeamAssessment.ExcludedPeers.Select(p => p.Id), Is.EquivalentTo(new[] { excludedUser.Id }));
+        Assert.That(_projectTeamAssessment.PeerAssessments, Has.Count.EqualTo(4));
     }
 
     [Test]

@@ -19,6 +19,7 @@ export class ProjectAssessmentOverviewPage {
   readonly modalOpenOnInput: Locator;
   readonly modalDeadlineInput: Locator;
   readonly modalSaveButton: Locator;
+  readonly modalSaveChangesButton: Locator;
 
   constructor(page: Page) {
     this.page = page;
@@ -54,6 +55,9 @@ export class ProjectAssessmentOverviewPage {
     this.modalSaveButton = page.locator(".modal-footer button", {
       hasText: "Save",
     });
+    this.modalSaveChangesButton = page.locator(".modal-footer button", {
+      hasText: "Save changes",
+    });
   }
 
   async goto(courseId = 1, projectCode = "proj1") {
@@ -65,6 +69,15 @@ export class ProjectAssessmentOverviewPage {
 
   getRowByDescription(description: string): Locator {
     return this.assessmentRows.filter({ hasText: description });
+  }
+
+  getMissingPeersNotice(row: Locator): Locator {
+    return row.locator('[data-testid="missing-peers-notice"]');
+  }
+
+  async fillEditModalDeadline(deadline: string) {
+    await this.modalDeadlineInput.fill(deadline);
+    await this.modalDeadlineInput.dispatchEvent("change");
   }
 
   async fillAddModal(

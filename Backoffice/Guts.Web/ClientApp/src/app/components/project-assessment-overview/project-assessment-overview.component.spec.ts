@@ -173,4 +173,78 @@ describe("ProjectAssessmentOverviewComponent", () => {
     expect(assessmentServiceSpy.deleteProjectAssessment).toHaveBeenCalledWith(8);
     expect(toastrSpy.success).toHaveBeenCalled();
   });
+
+  it("getMissingMembers and getMissingMemberNames should report team members not in peerIds for lectors", () => {
+    const lectorProfile = new UserProfile();
+    lectorProfile.roles = ["lector"];
+    authServiceSpy.getUserProfile.and.returnValue(of(lectorProfile));
+
+    projectServiceSpy.getTeams = jasmine
+      .createSpy("getTeams")
+      .and.returnValue(
+        of(
+          GetResult.success([
+            {
+              id: 3,
+              name: "Team 3",
+              members: [
+                { userId: 1, name: "Alice" },
+                { userId: 2, name: "Bob" },
+                { userId: 3, name: "Charlie" },
+              ],
+            },
+          ]),
+        ),
+      );
+    projectServiceSpy.getProjectDetails.and.returnValue(
+      of(
+        GetResult.success({
+          id: 9,
+          code: "P1",
+          description: "Project 1",
+          components: [],
+          teams: [{ id: 3, name: "Team 3" }],
+          assignments: [],
+        }),
+      ),
+    );
+
+    const openAssessment = new ProjectAssessmentModel({
+      id: 5,
+      description: "PA1",
+      openOnUtc: new Date(Date.now() - 86400000),
+      deadlineUtc: new Date(Date.now() - 3600000),
+      teamStatus: null,
+    });
+    const status = new ProjectTeamAssessmentStatusModel({
+      id: 10,
+      teamId: 3,
+      isComplete: true,
+      peersThatNeedToEvaluateOthers: [],
+      peerIds: [1, 2],
+    });
+    assessmentServiceSpy.getAssessmentsOfProject.and.returnValue(
+      of(GetResult.success([openAssessment])),
+    );
+    teamAssessmentServiceSpy.getStatusOfProjectTeamAssessment.and.returnValue(
+      of(GetResult.success(status)),
+    );
+
+    component.ngOnInit();
+
+    expect(projectServiceSpy.getTeams).toHaveBeenCalledWith(2, "P1");
+    expect(component.getMissingMembers(openAssessment)).toEqual([
+      { userId: 3, name: "Charlie" },
+    ]);
+    expect(component.getMissingMemberNames(openAssessment)).toBe("Charlie");
+
+    const futureAssessment = new ProjectAssessmentModel({
+      id: 6,
+      description: "Future",
+      openOnUtc: new Date(Date.now() + 86400000),
+      deadlineUtc: new Date(Date.now() + 86400000 * 2),
+      teamStatus: null,
+    });
+    expect(component.getMissingMembers(futureAssessment)).toEqual([]);
+  });
 });

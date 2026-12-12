@@ -49,7 +49,7 @@ internal class AssessmentResult : IAssessmentResult
             if (includePeerAssessments)
             {
                 result.PeerAssessments = allPeerAssessments.Where(pa => pa.Subject.Id == subject.Id && pa.User.Id != subject.Id).ToList();
-                Contracts.Require(result.PeerAssessments.Any(), "Cannot create an assessment result when there is no other peer that evaluated the subject.");
+                Contracts.Require(result.PeerAssessments.Count > 0, "Cannot create an assessment result when there is no other peer that evaluated the subject.");
             }
                 
             result.AverageResult = _subResultFactory.Create(subject.Id, allPeerAssessments, pa => (pa.ContributionScore + pa.CooperationScore + pa.EffortScore) / 3.0);

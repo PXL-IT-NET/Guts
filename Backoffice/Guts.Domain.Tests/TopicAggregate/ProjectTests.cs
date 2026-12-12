@@ -192,4 +192,33 @@ public class ProjectTests
         project.AddTeam("T2");
         Assert.Throws<ContractException>(() => project.EnsureUserIsMemberOfProject(1));
     }
+
+    [Test]
+    public void AddTeam_ExistingTeamObject_ShouldValidateAndAssociateWithProject()
+    {
+        var project = new Project(10) { Code = "PRJ" };
+
+        Assert.Throws<ContractException>(() => project.AddTeam((IProjectTeam)null));
+        Assert.Throws<ContractException>(() => project.AddTeam(new ProjectTeam { Name = "   " }));
+
+        var team1 = new ProjectTeam { Name = "Team One" };
+        project.AddTeam(team1);
+
+        Assert.That(project.Teams, Has.Count.EqualTo(1));
+        Assert.That(team1.ProjectId, Is.EqualTo(10));
+        Assert.That(team1.Project, Is.SameAs(project));
+        Assert.Throws<ContractException>(() => project.AddTeam(new ProjectTeam { Name = "Team One" }));
+    }
+
+    [Test]
+    public void ClearTeams_ShouldClearLoadedTeams()
+    {
+        var project = new Project(10);
+        project.AddTeam("Team 1");
+        Assert.That(project.Teams, Is.Not.Null);
+
+        project.ClearTeams();
+
+        Assert.That(project.Teams, Is.Null);
+    }
 }

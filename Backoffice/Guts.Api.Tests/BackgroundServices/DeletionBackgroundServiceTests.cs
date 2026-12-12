@@ -130,4 +130,65 @@ public class DeletionBackgroundServiceTests
                 It.IsAny<Func<It.IsAnyType, Exception, string>>()),
             Times.AtLeastOnce);
     }
+
+    [Test]
+    public async Task ExecuteAsync_WhenQueueCompletesCleanly_LogsStoppedWithoutError()
+    {
+        var queueMock = new Mock<IDeletionJobQueue>();
+        queueMock.Setup(q => q.DequeueAllAsync(It.IsAny<CancellationToken>()))
+            .Returns(EmptyAsyncEnumerable());
+
+        using var service = new DeletionBackgroundService(
+            _scopeFactoryMock.Object,
+            queueMock.Object,
+            new ConfigurationBuilder().Build(),
+            _loggerMock.Object);
+
+        await service.StartAsync(CancellationToken.None);
+        await Task.Delay(50);
+        await service.StopAsync(CancellationToken.None);
+
+        _deletionJobServiceMock.Verify(
+            s => s.ProcessPendingJobsAsync(IDeletionJobService.DefaultBatchSize, It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
+    [Test]
+    public async Task ExecuteAsync_WhenOperationCanceledDuringShutdown_SwallowsCancellationWithoutLoggingError()
+    {
+        using var cts = new CancellationTokenSource();
+        var queueMock = new Mock<IDeletionJobQueue>();
+        queueMock.Setup(q => q.DequeueAllAsync(It.IsAny<CancellationToken>()))
+            .Returns(EmptyAsyncEnumerable());
+
+        _deletionJobServiceMock
+            .Setup(s => s.ProcessPendingJobsAsync(IDeletionJobService.DefaultBatchSize, It.IsAny<CancellationToken>()))
+            .Callback(() => cts.Cancel())
+            .ThrowsAsync(new OperationCanceledException());
+
+        using var service = new DeletionBackgroundService(
+            _scopeFactoryMock.Object,
+            queueMock.Object,
+            new ConfigurationBuilder().Build(),
+            _loggerMock.Object);
+
+        await service.StartAsync(cts.Token);
+        await Task.Delay(50);
+        await service.StopAsync(CancellationToken.None);
+
+        _loggerMock.Verify(
+            x => x.Log(
+                LogLevel.Error,
+                It.IsAny<EventId>(),
+                It.IsAny<It.IsAnyType>(),
+                It.IsAny<Exception>(),
+                It.IsAny<Func<It.IsAnyType, Exception, string>>()),
+            Times.Never);
+    }
+
+    private static async IAsyncEnumerable<Guid> EmptyAsyncEnumerable()
+    {
+        await Task.CompletedTask;
+        yield break;
+    }
 }

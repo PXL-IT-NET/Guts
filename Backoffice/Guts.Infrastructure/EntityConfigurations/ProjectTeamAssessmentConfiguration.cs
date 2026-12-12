@@ -33,6 +33,15 @@ internal class ProjectTeamAssessmentConfiguration : IEntityTypeConfiguration<Pro
 
         builder.Navigation(pta => pta.Peers).UsePropertyAccessMode(PropertyAccessMode.Field);
 
+        builder.HasMany(pta => pta.ExcludedPeers)
+            .WithMany()
+            .UsingEntity<Dictionary<string, object>>(
+                "ProjectTeamAssessmentExcludedPeers",
+                j => j.HasOne<User>().WithMany().HasForeignKey("UserId").OnDelete(DeleteBehavior.Cascade),
+                j => j.HasOne<ProjectTeamAssessment>().WithMany().HasForeignKey("ProjectTeamAssessmentId").OnDelete(DeleteBehavior.Cascade));
+
+        builder.Navigation(pta => pta.ExcludedPeers).UsePropertyAccessMode(PropertyAccessMode.Field);
+
         builder.HasMany(pta => (IReadOnlyCollection<PeerAssessment>)pta.PeerAssessments)
             .WithOne()
             .HasForeignKey(pa => pa.ProjectTeamAssessmentId)

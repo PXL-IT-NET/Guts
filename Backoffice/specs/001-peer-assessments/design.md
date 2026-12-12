@@ -19,7 +19,8 @@ flowchart TD
     PTC --> PS
     PS --> PTR["IProjectTeamRepository"]
     PS --> PTAR["IProjectTeamAssessmentRepository"]
-    PAC --> PAR["IProjectAssessmentRepository"]
+    PS --> PAR["IProjectAssessmentRepository"]
+    PS --> PADP["ProjectAssessmentDeadlinePolicy"]
     PTAC --> PTAS["ProjectTeamAssessmentService"]
     PTAS --> PTAR
     PTAS --> PTAF["IProjectTeamAssessmentFactory"]
@@ -56,9 +57,13 @@ flowchart TD
    - Entity defining an assessment milestone for a `Project` (`ProjectId`, `Description`, `OpenOnUtc`, `DeadlineUtc`).
    - Created via `ProjectAssessment.Factory` (`IProjectAssessmentFactory`) and mutated via `Update(...)`.
 
+   - **`ProjectAssessmentDeadlinePolicy` (`Guts.Domain/TopicAggregate/ProjectAggregate/ProjectAssessmentDeadlinePolicy.cs`)** (`[AC-1]`, `[DR-10]`):
+     - Pure static domain policy: `IsDeadlineExtendedIntoFuture(DateTime previousDeadlineUtc, DateTime newDeadlineUtc, DateTime nowUtc)` returning `newDeadlineUtc > previousDeadlineUtc && newDeadlineUtc > nowUtc`.
+
 3. **`ProjectTeamAssessment` & `IProjectTeamAssessment` (`Guts.Domain/ProjectTeamAssessmentAggregate/`)**
    - `AggregateRoot` linking an `IProjectAssessment` and an `IProjectTeam`.
    - Holds `HashSet<User> _peers` exposed as `IReadOnlyCollection<User> Peers` (`[DR-3]`, `[DR-4]`, `[AC-2]`) — initialized by copying `team.TeamUsers.Select(tu => tu.User)` in `ProjectTeamAssessment.Factory.CreateNew`.
+   - Holds `HashSet<User> _excludedPeers` exposed as `IReadOnlyCollection<User> ExcludedPeers` (`[DR-4]`, `[AC-9]`) — tracks current team members explicitly excluded by a Teacher so deadline extensions do not re-add them.
    - Holds `HashSet<IPeerAssessment> _peerAssessments` exposed as `IReadOnlyCollection<IPeerAssessment> PeerAssessments`.
    - **`bool IsComplete`** (`[DR-5]`):
      - Returns `true` strictly when `_peers.Count >= 2 && _peerAssessments.Count == _peers.Count * _peers.Count`.
@@ -69,16 +74,17 @@ flowchart TD
      - `void AddPeer(int userId)` (`[AC-9]`, `[DR-4]`, `[DR-10]`):
        - Enforces `Contracts.Require(!IsComplete, "The team assessment is completed by all peers. It is not possible anymore to add or remove peers.");`.
        - Resolves `User user = Team.GetTeamUser(userId);` (throws `ContractException` if the user is not a current member of `Team.TeamUsers`).
-       - If `_peers.All(p => p.Id != userId)`, adds `user` to `_peers`.
+       - Removes any matching `userId` from `_excludedPeers` and adds `user` to `_peers` if not present.
      - `IReadOnlyList<IPeerAssessment> RemovePeer(int userId)` (`[AC-8]`, `[AC-9]`, `[DR-4]`, `[DR-10]`):
        - Enforces `Contracts.Require(!IsComplete, "The team assessment is completed by all peers. It is not possible anymore to add or remove peers.");`.
-       - Removes any `User` with `Id == userId` from `_peers`.
+       - Removes any `User` with `Id == userId` from `_peers` and `_excludedPeers`.
        - Removes all `IPeerAssessment` entries from `_peerAssessments` where `pa.User.Id == userId || pa.Subject.Id == userId` and returns the removed `IPeerAssessment` list.
-     - `void SetPeerInclusion(int userId, bool isIncluded)` (`[AC-9]`, `[DR-4]`):
-       - Enforces `Contracts.Require(!IsComplete, "The team assessment is completed by all peers. It is not possible anymore to add or remove peers.");`.
-       - Enforces `Team.GetTeamUser(userId)` (user must be a current member of `Team.TeamUsers`).
-       - If `isIncluded`: calls `AddPeer(userId)`.
-       - If `!isIncluded`: calls `RemovePeer(userId)`.
+     - `void SetPeerInclusion(int userId, bool isIncluded)` (`[AC-5]`, `[AC-9]`, `[DR-4]`):
+       - Enforces `User user = Team.GetTeamUser(userId)` (user must be a current member of `Team.TeamUsers`).
+       - If `isIncluded`: allowed on both incomplete and completed assessments; removes `userId` from `_excludedPeers` and adds `user` to `_peers` (if previously complete, `IsComplete` transitions to `false` while preserving existing `_peerAssessments`).
+       - If `!isIncluded`: enforces `Contracts.Require(!IsComplete, "The team assessment is completed by all peers. It is not possible anymore to add or remove peers.");`, calls `RemovePeer(userId)`, and records `user` in `_excludedPeers`.
+     - `bool SyncMissingTeamMembers()` (`[AC-1]`, `[DR-4]`, `[DR-10]`):
+       - Adds any current `Team.TeamUsers` member not in `_peers` and not in `_excludedPeers` into `_peers`, returning `true` if any member was added (reopening completed assessments when needed while preserving existing evaluations).
      - `AddOrUpdatePeerAssessment(...)`, `GetPeerAssessmentsOf(userId)`, `GetMissingPeerAssessmentsOf(userId)`, `GetPeersThatNeedToEvaluateOthers()`, and `ValidateAssessmentsOf(userId)`:
        - Operate against `Peers` / `GetPeer(userId)` rather than `Team.TeamUsers`.
 
@@ -152,6 +158,7 @@ flowchart TD
   - `Task<IProject> LoadWithCourseAsync(int projectId);`
 - `IProjectTeamAssessmentRepository`:
   - `Task<IProjectTeamAssessment> LoadAsync(int projectAssessmentId, int teamId);`
+  - `Task<IReadOnlyList<IProjectTeamAssessment>> FindByProjectAssessmentIdAsync(int projectAssessmentId);`
 - `IMessageTrackerRepository`:
   - `Task<IMessageTracker> FindByEntityAndEmailAsync(string entityType, int entityId, string email);`
   - `Task<IReadOnlyList<IMessageTracker>> FindByEntityAsync(string entityType, int entityId);`
@@ -159,6 +166,8 @@ flowchart TD
   - `Task<IMessageTracker> UpdateAsync(IMessageTracker messageTracker);`
 
 ### Application Services (`Guts.Application/Services/`)
+- **`IProjectService` / `ProjectService`** (`Guts.Application/Services/ProjectService.cs`) (`[AC-1]`, `[DR-10]`):
+  - `UpdateProjectAssessmentAsync(id, description, openOnUtc, deadlineUtc)`: captures `previousDeadlineUtc`, updates and saves the `ProjectAssessment`, and when `ProjectAssessmentDeadlinePolicy.IsDeadlineExtendedIntoFuture(previousDeadlineUtc, deadlineUtc, DateTime.UtcNow)` is `true`, loads all `ProjectTeamAssessment` entities for the assessment and updates any where `SyncMissingTeamMembers()` returns `true`.
 - **`IProjectTeamAssessmentService` / `ProjectTeamAssessmentService`** (`Guts.Application/Services/Assessment/`):
   - `GetOrCreateTeamAssessmentAsync(projectAssessmentId, projectTeamId)` — Loads existing `ProjectTeamAssessment` or provisions a new one via `IProjectTeamAssessmentFactory`.
   - `GetStatusAsync(projectAssessmentId, teamId)` — Returns `ProjectTeamAssessmentStatusDto` including `PeerIds` (`teamAssessment.Peers.Select(u => u.Id).ToList()`).
@@ -214,7 +223,7 @@ flowchart TD
 
 ### EF Core Configuration & Migrations
 - **`ProjectTeamAssessmentConfiguration` (`Guts.Infrastructure/EntityConfigurations/ProjectTeamAssessmentConfiguration.cs`)**:
-  - Maps `ProjectTeamAssessment.Peers` (backed by `_peers`) as a many-to-many relationship to `User` using join table `ProjectTeamAssessmentPeers`:
+  - Maps `ProjectTeamAssessment.Peers` (backed by `_peers`) and `ProjectTeamAssessment.ExcludedPeers` (backed by `_excludedPeers`) as many-to-many relationships to `User` using join tables `ProjectTeamAssessmentPeers` and `ProjectTeamAssessmentExcludedPeers`.
     ```csharp
     builder.HasMany(pta => pta.Peers)
         .WithMany()
@@ -239,6 +248,7 @@ flowchart TD
 - **Migration Required?**: `Yes`
   - 1. `ProjectTeamAssessmentPeers` migration (creates join table for peer collections).
   - 2. `AddMessageTrackers` migration (creates `MessageTrackers` table with composite primary key).
+  - 3. `AddProjectTeamAssessmentExcludedPeers` migration (creates join table for explicit teacher-excluded peers).
 
 ### Repository Implementations (`Guts.Infrastructure/Repositories/`)
 - **`MessageTrackerDbRepository`** (`Guts.Infrastructure/Repositories/MessageTrackerDbRepository.cs`):
@@ -253,12 +263,7 @@ flowchart TD
   - Extended with `LoadWithCourseAsync(int projectId)`:
     - Queries `_context.Projects.Include(p => p.Course).FirstOrDefaultAsync(p => p.Id == projectId)`.
 - **`ProjectTeamAssessmentDbRepository`**:
-  - `LoadAsync(projectAssessmentId, teamId)` eagerly loads:
-    - `Team.TeamUsers` -> `ThenInclude(tu => tu.User)`
-    - `ProjectAssessment`
-    - `Peers`
-    - `PeerAssessments` -> `ThenInclude(pa => pa.User)`
-    - `PeerAssessments` -> `ThenInclude(pa => pa.Subject)`
+  - `LoadAsync(projectAssessmentId, teamId)` and `FindByProjectAssessmentIdAsync(projectAssessmentId)` eagerly load `Team.TeamUsers.User`, `ProjectAssessment`, `Peers`, `ExcludedPeers`, and `PeerAssessments` (`User`, `Subject`).
   - `UpdateAsync(IProjectTeamAssessment existingEntity)`:
     - Ensures any `PeerAssessment` removed from `existingEntity.PeerAssessments` (e.g., when a Teacher excludes a peer via `SetPeerInclusion(userId, false)`) is deleted from `_context.PeerAssessments` before `SaveChangesAsync()`.
 - **`ProjectTeamDbRepository`**:
@@ -324,10 +329,12 @@ flowchart TD
 
 ### Components (`src/app/components/`)
 - **`ProjectTeamEditComponent` (`src/app/components/project-team-edit/`)** (`[AC-9]`):
-  - Accepts `@Input() openAssessments: IProjectAssessmentModel[]` (or loads open assessments for the project) and fetches team assessment statuses (`getProjectTeamAssessmentStatus`).
-  - Filters to incomplete assessments (`!status.isComplete`).
-  - For each team member in `team.members`, renders an inclusion checkbox per incomplete open assessment allowing the Teacher to include or exclude that peer (`isPeerIncluded(assessment, member)` / `togglePeerInclusion(assessment, member, isIncluded)`).
-  - Updates the removal confirmation prompt in `ProjectTeamEditComponent` and `ProjectTeamComponent` to clarify that only open/incomplete peer assessments are deleted when a member leaves or is removed.
+  - Loads all opened assessments (`isAfterOpenOn`) for the project and fetches team assessment statuses (`getStatusOfProjectTeamAssessment`).
+  - For each member in `team.members`, renders inclusion checkboxes for all **incomplete** assessments plus any **completed** assessment where that member was not yet included (clearly labeled `(reopens completed assessment)` with confirmation warning on save).
+- **`ProjectAssessmentOverviewComponent` (`src/app/components/project-assessment-overview/`)** (`[AC-9]`):
+  - For Lectors in an active period, loads team member details via `ProjectService.getTeams` and displays `Not included: [names]` for any opened assessment missing current team members from `peerIds`.
+- **`ProjectAssessmentEditComponent` (`src/app/components/project-assessment-edit/`)** (`[AC-1]`):
+  - Prompts the Lector with a confirmation warning when extending `Closed on` (`deadlineUtc`) to a later future timestamp.
 
 ---
 

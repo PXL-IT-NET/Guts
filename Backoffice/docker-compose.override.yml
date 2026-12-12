@@ -19,6 +19,10 @@ services:
       - Tokens__Key=^>Ue*a*/~Q6pz%e6ps3KVh=qw!z,r+eVS%HB4mY_:ZUa
       #- Captcha__secret=insecrets.json
       - Mail__webappbaseurl=http://localhost:4200/
+      - ScheduledJobs__Jobs__SprintLeaderboard__Enabled=false
+      - ScheduledJobs__Jobs__StreakReminder__Enabled=false
+      - ScheduledJobs__Jobs__PeerAssessmentReminder__Enabled=false
+      - ScheduledJobs__Jobs__TestRunPruning__Enabled=false
       #- Mail__password=insecrets.json
       - AllowedOrigins__0=http://localhost:4200
     ports:

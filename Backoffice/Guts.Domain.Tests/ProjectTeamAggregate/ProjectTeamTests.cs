@@ -182,4 +182,17 @@ public class ProjectTeamTests
         Assert.Throws<ContractException>(() => team.EnsureOwnsAssignment(otherTopicAssignment));
         Assert.Throws<ContractException>(() => unlinkedTeam.EnsureOwnsAssignment(zeroTopicAssignment));
     }
+
+    [Test]
+    public void AddUser_UserEntity_ShouldValidateAndAddUser()
+    {
+        var team = new ProjectTeam { Id = 5 };
+        var user = new User { Id = 123 };
+
+        Assert.Throws<ContractException>(() => team.AddUser((User)null));
+
+        team.AddUser(user);
+
+        Assert.That(team.HasMember(123), Is.True);
+    }
 }

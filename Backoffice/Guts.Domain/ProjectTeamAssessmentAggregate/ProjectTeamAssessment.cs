@@ -14,6 +14,7 @@ internal class ProjectTeamAssessment : AggregateRoot, IProjectTeamAssessment
     public int Id { get; set; }
 
     private readonly HashSet<User> _peers;
+    private readonly HashSet<User> _excludedPeers;
     private readonly HashSet<IPeerAssessment> _peerAssessments;
 
     public IProjectAssessment ProjectAssessment { get; private set; }
@@ -22,6 +23,8 @@ internal class ProjectTeamAssessment : AggregateRoot, IProjectTeamAssessment
 
     public IReadOnlyCollection<User> Peers => _peers;
 
+    public IReadOnlyCollection<User> ExcludedPeers => _excludedPeers;
+
     public IReadOnlyCollection<IPeerAssessment> PeerAssessments => _peerAssessments;
 
     public bool IsComplete => _peers.Count >= 2 && (int)Math.Pow(_peers.Count, 2) == _peerAssessments.Count;
@@ -29,6 +32,7 @@ internal class ProjectTeamAssessment : AggregateRoot, IProjectTeamAssessment
     private ProjectTeamAssessment()
     {
         _peers = new HashSet<User>();
+        _excludedPeers = new HashSet<User>();
         _peerAssessments = new HashSet<IPeerAssessment>();
     }
 
@@ -69,6 +73,7 @@ internal class ProjectTeamAssessment : AggregateRoot, IProjectTeamAssessment
     {
         Contracts.Require(!IsComplete, "The team assessment is completed by all peers. It is not possible anymore to add or remove peers.");
         User user = Team.GetTeamUser(userId);
+        _excludedPeers.RemoveWhere(p => p.Id == userId);
         if (_peers.All(p => p.Id != userId))
         {
             _peers.Add(user);
@@ -79,6 +84,7 @@ internal class ProjectTeamAssessment : AggregateRoot, IProjectTeamAssessment
     {
         Contracts.Require(!IsComplete, "The team assessment is completed by all peers. It is not possible anymore to add or remove peers.");
         _peers.RemoveWhere(p => p.Id == userId);
+        _excludedPeers.RemoveWhere(p => p.Id == userId);
 
         List<IPeerAssessment> removedAssessments = _peerAssessments
             .Where(pa => pa.User.Id == userId || pa.Subject.Id == userId)
@@ -94,16 +100,41 @@ internal class ProjectTeamAssessment : AggregateRoot, IProjectTeamAssessment
 
     public void SetPeerInclusion(int userId, bool isIncluded)
     {
-        Contracts.Require(!IsComplete, "The team assessment is completed by all peers. It is not possible anymore to add or remove peers.");
-        Team.GetTeamUser(userId);
+        User user = Team.GetTeamUser(userId);
         if (isIncluded)
         {
-            AddPeer(userId);
+            _excludedPeers.RemoveWhere(p => p.Id == userId);
+            if (_peers.All(p => p.Id != userId))
+            {
+                _peers.Add(user);
+            }
         }
         else
         {
+            Contracts.Require(!IsComplete, "The team assessment is completed by all peers. It is not possible anymore to add or remove peers.");
             RemovePeer(userId);
+            if (_excludedPeers.All(p => p.Id != userId))
+            {
+                _excludedPeers.Add(user);
+            }
         }
+    }
+
+    public bool SyncMissingTeamMembers()
+    {
+        bool addedAny = false;
+        foreach (IProjectTeamUser teamUser in Team.TeamUsers)
+        {
+            if (teamUser.User != null
+                && _peers.All(p => p.Id != teamUser.UserId)
+                && _excludedPeers.All(p => p.Id != teamUser.UserId))
+            {
+                _peers.Add(teamUser.User);
+                addedAny = true;
+            }
+        }
+
+        return addedAny;
     }
 
     public IPeerAssessment AddOrUpdatePeerAssessment(int userId, int subjectId,

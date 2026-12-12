@@ -82,5 +82,39 @@ describe("ProjectAssessmentEditComponent", () => {
     ctrl.markAsTouched();
     expect(component.isInvalid(ctrl)).toBeTrue();
   });
+
+  it("onSubmit should prompt for confirmation when extending deadline into the future and abort if cancelled", () => {
+    const oldDeadline = new Date(Date.now() - 3600000);
+    const futureDeadline = new Date(Date.now() + 86400000 * 5);
+    component.projectAssessment.deadlineUtc = oldDeadline;
+    component.editAssessmentForm.controls.deadline.setValue(futureDeadline);
+
+    const confirmSpy = spyOn(window, "confirm").and.returnValue(false);
+    component.onSubmit();
+
+    expect(confirmSpy).toHaveBeenCalled();
+    expect(confirmSpy.calls.mostRecent().args[0]).toContain(
+      "Extending the 'Closed on' deadline into the future",
+    );
+    expect(serviceSpy.updateProjectAssessment).not.toHaveBeenCalled();
+
+    confirmSpy.and.returnValue(true);
+    serviceSpy.updateProjectAssessment.and.returnValue(of(PostResult.success()));
+    component.onSubmit();
+
+    expect(serviceSpy.updateProjectAssessment).toHaveBeenCalledTimes(1);
+    expect(modalRefSpy.hide).toHaveBeenCalled();
+  });
+
+  it("onSubmit should not prompt for confirmation when deadline is unchanged or shortened", () => {
+    const confirmSpy = spyOn(window, "confirm");
+    serviceSpy.updateProjectAssessment.and.returnValue(of(PostResult.success()));
+
+    component.editAssessmentForm.controls.description.setValue("Updated title");
+    component.onSubmit();
+
+    expect(confirmSpy).not.toHaveBeenCalled();
+    expect(serviceSpy.updateProjectAssessment).toHaveBeenCalledTimes(1);
+  });
 });
 

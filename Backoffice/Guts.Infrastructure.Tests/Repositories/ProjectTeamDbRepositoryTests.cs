@@ -184,6 +184,7 @@ internal class ProjectTeamDbRepositoryTests : RepositoryTestsBase
             Mock.Of<IAssignmentService>(),
             Mock.Of<IProjectAssessmentRepository>(),
             Mock.Of<IProjectAssessmentFactory>(),
-            Mock.Of<ITestRunRepository>());
+            Mock.Of<ITestRunRepository>(),
+            new ProjectTeamAssessmentDbRepository(context));
     }
 }

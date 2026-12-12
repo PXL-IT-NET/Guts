@@ -2626,4 +2626,50 @@ public class GamificationServiceTests
         Assert.That(studentProfile.HasPendingRetroactiveXpAdjustment(), Is.True);
         _studentCourseProfileRepositoryMock.Verify(r => r.UpdateRangeAsync(It.IsAny<IEnumerable<StudentCourseProfile>>()), Times.Once);
     }
+
+    [Test]
+    public async Task AwardWeeklySprintBadgesAsync_WhenNoActivePeriodFound_ShouldReturnEarlyWithoutLoadingCourses()
+    {
+        _periodRepositoryMock.Setup(r => r.GetPeriodAsync(null)).ReturnsAsync((IPeriod)null);
+
+        await _service.AwardWeeklySprintBadgesAsync(2026, 42);
+
+        _courseRepositoryMock.Verify(r => r.GetAllAsync(), Times.Never);
+    }
+
+    [Test]
+    public async Task PreviewRetroactiveAuthenticityReclaimAsync_ForProjectAssignment_UsesTeamAuthenticityEvaluationAndCache()
+    {
+        const int courseId = 10;
+        const int periodId = 1;
+        var t1 = new DateTime(2026, 10, 20, 10, 0, 0, DateTimeKind.Utc);
+
+        var project = new Project(courseId) { Id = 8, PeriodId = periodId };
+        var assignment = new Assignment { Id = 43, TopicId = 8, Topic = project };
+        assignment.LoadTests((List<Test>)[new() { Id = 1, TestName = "T1" }]);
+        project.Assignments = (List<Assignment>)[assignment];
+
+        var p1 = new StudentCourseProfile(5, courseId, periodId) { User = new User { FirstName = "Alice", LastName = "Dev" } };
+        p1.AwardAssignmentBonus(43, t1, previousCompletionsCount: 0, isBadgesEnabled: false, isAuthentic: true);
+
+        var p2 = new StudentCourseProfile(6, courseId, periodId) { User = new User { FirstName = "Bob", LastName = "Dev" } };
+        p2.AwardAssignmentBonus(43, t1, previousCompletionsCount: 1, isBadgesEnabled: false, isAuthentic: true);
+
+        _authenticityServiceMock.Setup(s => s.GetCourseTopicsWithAssignmentsAndTestsAsync(courseId, periodId))
+            .ReturnsAsync([project]);
+        _projectTeamRepositoryMock.Setup(r => r.GetByUserAsync(5)).ReturnsAsync([new ProjectTeam { Id = 99, ProjectId = 8 }]);
+        _projectTeamRepositoryMock.Setup(r => r.GetByUserAsync(6)).ReturnsAsync([new ProjectTeam { Id = 99, ProjectId = 8 }]);
+        _authenticityServiceMock
+            .Setup(s => s.EvaluateForTeamAsync(43, 99, It.IsAny<IReadOnlySet<int>>(), It.IsAny<DateTime?>()))
+            .ReturnsAsync(new AssignmentAuthenticityAssessment(true, false, 1, 1, TimeSpan.FromMinutes(1), t1, t1, false));
+        _studentCourseProfileRepositoryMock.Setup(r => r.GetByCourseAndPeriodAsync(courseId, periodId))
+            .ReturnsAsync([p1, p2]);
+
+        var preview = await _service.PreviewRetroactiveAuthenticityReclaimAsync(courseId, periodId);
+
+        Assert.That(preview.AffectedStudentsCount, Is.EqualTo(2));
+        _authenticityServiceMock.Verify(
+            s => s.EvaluateForTeamAsync(43, 99, It.IsAny<IReadOnlySet<int>>(), It.IsAny<DateTime?>()),
+            Times.Once);
+    }
 }

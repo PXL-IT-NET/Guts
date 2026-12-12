@@ -352,9 +352,15 @@ export const mockDetailedResults102: IAssessmentResultModel[] = [
 export interface SetupPeerAssessmentOptions {
   assessments?: IProjectAssessmentModel[];
   emptyAssessments?: boolean;
+  status101Team1?: IProjectTeamAssessmentStatusModel;
 }
 
-async function handleStatusRoute(route: Route, url: string): Promise<void> {
+async function handleStatusRoute(
+  route: Route,
+  url: string,
+  status102Team1: IProjectTeamAssessmentStatusModel,
+  status101Team1: IProjectTeamAssessmentStatusModel,
+): Promise<void> {
   if (url.includes("/of-team/2/")) {
     await route.fulfill({
       status: 200,
@@ -372,8 +378,8 @@ async function handleStatusRoute(route: Route, url: string): Promise<void> {
     return;
   }
   const statusBody = url.includes("/of-project-assessment/102/")
-    ? mockStatusAssessment102Team1
-    : mockStatusAssessment101Team1;
+    ? status102Team1
+    : status101Team1;
   await route.fulfill({
     status: 200,
     contentType: "application/json",
@@ -466,18 +472,167 @@ function updateStatusPeerInclusion(
   status: IProjectTeamAssessmentStatusModel,
   peerId: number,
   isIncluded: boolean,
+  teamMembers: { userId: number; name: string }[],
 ): IProjectTeamAssessmentStatusModel {
   const currentPeerIds = status.peerIds || [];
+  const member = teamMembers.find((m) => m.userId === peerId);
   if (isIncluded && !currentPeerIds.includes(peerId)) {
-    return { ...status, peerIds: [...currentPeerIds, peerId] };
+    const updatedPending = [
+      ...(status.peersThatNeedToEvaluateOthers || []),
+      ...(member &&
+      !(status.peersThatNeedToEvaluateOthers || []).some((p) => p.id === peerId)
+        ? [{ id: peerId, fullName: member.name }]
+        : []),
+    ];
+    return {
+      ...status,
+      isComplete: false,
+      peerIds: [...currentPeerIds, peerId],
+      peersThatNeedToEvaluateOthers: updatedPending,
+    };
   }
   if (!isIncluded) {
     return {
       ...status,
       peerIds: currentPeerIds.filter((id) => id !== peerId),
+      peersThatNeedToEvaluateOthers: (
+        status.peersThatNeedToEvaluateOthers || []
+      ).filter((p) => p.id !== peerId),
     };
   }
   return status;
+}
+
+async function fulfillJson(
+  route: Route,
+  body: unknown,
+  status = 200,
+): Promise<void> {
+  await route.fulfill({
+    status,
+    contentType: "application/json",
+    body: JSON.stringify(body),
+  });
+}
+
+async function handleProjectAssessmentGet(
+  route: Route,
+  url: string,
+  assessments: IProjectAssessmentModel[],
+): Promise<boolean> {
+  if (url.includes("/of-project/10")) {
+    await fulfillJson(route, assessments);
+    return true;
+  }
+  const singleMatch = /\/api\/project-assessments\/(\d+)$/.exec(url);
+  if (!singleMatch) {
+    return false;
+  }
+  const assessmentId = Number(singleMatch[1]);
+  const found = assessments.find((a) => a.id === assessmentId);
+  if (!found) {
+    return false;
+  }
+  await fulfillJson(route, found);
+  return true;
+}
+
+async function handleProjectAssessmentPost(
+  route: Route,
+  assessments: IProjectAssessmentModel[],
+): Promise<void> {
+  const data = route.request().postDataJSON();
+  const newAssessment: IProjectAssessmentModel = {
+    id: 103,
+    description: data.description,
+    openOnUtc: data.openOn || new Date().toISOString(),
+    deadlineUtc:
+      data.deadline || new Date(Date.now() + 86400000 * 7).toISOString(),
+    teamStatus: {
+      id: 503,
+      teamId: 1,
+      isComplete: false,
+      peerIds: [202, 203, 204],
+      peersThatNeedToEvaluateOthers: [
+        { id: 202, fullName: "Student Guts" },
+        { id: 203, fullName: "Alice TeamMate" },
+      ],
+    },
+  };
+  assessments.push(newAssessment);
+  await fulfillJson(route, newAssessment, 201);
+}
+
+async function handleProjectAssessmentDelete(
+  route: Route,
+  url: string,
+  assessments: IProjectAssessmentModel[],
+): Promise<IProjectAssessmentModel[]> {
+  const idMatch = /\/api\/project-assessments\/(\d+)/.exec(url);
+  const updated = idMatch
+    ? assessments.filter((a) => a.id !== Number(idMatch[1]))
+    : assessments;
+  await fulfillJson(route, {});
+  return updated;
+}
+
+async function handleProjectAssessmentPut(
+  route: Route,
+  url: string,
+  assessments: IProjectAssessmentModel[],
+  syncMissingMembersForTeam1: (id: number) => void,
+): Promise<void> {
+  const idMatch = /\/api\/project-assessments\/(\d+)/.exec(url);
+  if (idMatch) {
+    const assessmentId = Number(idMatch[1]);
+    const data = route.request().postDataJSON();
+    const existing = assessments.find((a) => a.id === assessmentId);
+    if (existing) {
+      const oldDeadlineMs = existing.deadlineUtc
+        ? new Date(existing.deadlineUtc).getTime()
+        : 0;
+      const newDeadlineMs = data.deadline
+        ? new Date(data.deadline).getTime()
+        : 0;
+      existing.description = data.description ?? existing.description;
+      existing.openOnUtc = data.openOn ?? existing.openOnUtc;
+      existing.deadlineUtc = data.deadline ?? existing.deadlineUtc;
+      if (newDeadlineMs > oldDeadlineMs && newDeadlineMs > Date.now()) {
+        syncMissingMembersForTeam1(assessmentId);
+      }
+    }
+  }
+  await fulfillJson(route, {});
+}
+
+async function handlePeerInclusionPut(
+  route: Route,
+  assessmentId: number,
+  peerId: number,
+  teams: ITeamDetailsModel[],
+  excludedPeerIdsByAssessment: Map<number, Set<number>>,
+  getStatus: (id: number) => IProjectTeamAssessmentStatusModel,
+  setStatus: (id: number, status: IProjectTeamAssessmentStatusModel) => void,
+): Promise<void> {
+  const isIncluded = Boolean(route.request().postDataJSON());
+  const team1Members = teams.find((t) => t.id === 1)?.members || [];
+  const excluded =
+    excludedPeerIdsByAssessment.get(assessmentId) || new Set<number>();
+  if (isIncluded) {
+    excluded.delete(peerId);
+  } else {
+    excluded.add(peerId);
+  }
+  excludedPeerIdsByAssessment.set(assessmentId, excluded);
+
+  const updated = updateStatusPeerInclusion(
+    getStatus(assessmentId),
+    peerId,
+    isIncluded,
+    team1Members,
+  );
+  setStatus(assessmentId, updated);
+  await fulfillJson(route, updated);
 }
 
 /**
@@ -491,9 +646,9 @@ export async function setupPeerAssessmentApiMocks(
   if (options.emptyAssessments) {
     assessments = [];
   } else if (options.assessments) {
-    assessments = [...options.assessments];
+    assessments = options.assessments.map((a) => ({ ...a }));
   } else {
-    assessments = [...mockAssessmentList];
+    assessments = mockAssessmentList.map((a) => ({ ...a }));
   }
 
   const teams: ITeamDetailsModel[] = mockTeamsDetails.map((t) => ({
@@ -501,9 +656,51 @@ export async function setupPeerAssessmentApiMocks(
     members: [...t.members],
   }));
 
+  const initial101 = options.status101Team1 || mockStatusAssessment101Team1;
   let status101Team1: IProjectTeamAssessmentStatusModel = {
-    ...mockStatusAssessment101Team1,
-    peerIds: [...(mockStatusAssessment101Team1.peerIds || [])],
+    ...initial101,
+    peerIds: [...(initial101.peerIds || [])],
+    peersThatNeedToEvaluateOthers: [
+      ...(initial101.peersThatNeedToEvaluateOthers || []),
+    ],
+  };
+
+  let status102Team1: IProjectTeamAssessmentStatusModel = {
+    ...mockStatusAssessment102Team1,
+    peerIds: [...(mockStatusAssessment102Team1.peerIds || [])],
+    peersThatNeedToEvaluateOthers: [
+      ...(mockStatusAssessment102Team1.peersThatNeedToEvaluateOthers || []),
+    ],
+  };
+
+  const excludedPeerIdsByAssessment = new Map<number, Set<number>>([
+    [101, new Set<number>()],
+    [102, new Set<number>()],
+  ]);
+
+  const syncMissingMembersForTeam1 = (assessmentId: number) => {
+    const team1 = teams.find((t) => t.id === 1);
+    if (!team1) return;
+    const excluded = excludedPeerIdsByAssessment.get(assessmentId) || new Set();
+    let targetStatus = assessmentId === 102 ? status102Team1 : status101Team1;
+    for (const member of team1.members) {
+      if (
+        !targetStatus.peerIds?.includes(member.userId) &&
+        !excluded.has(member.userId)
+      ) {
+        targetStatus = updateStatusPeerInclusion(
+          targetStatus,
+          member.userId,
+          true,
+          team1.members,
+        );
+      }
+    }
+    if (assessmentId === 102) {
+      status102Team1 = targetStatus;
+    } else {
+      status101Team1 = targetStatus;
+    }
   };
 
   // 1. Periods endpoint
@@ -557,77 +754,27 @@ export async function setupPeerAssessmentApiMocks(
     const method = route.request().method();
     const url = route.request().url();
 
-    if (method === "GET") {
-      if (url.includes("/of-project/10")) {
-        await route.fulfill({
-          status: 200,
-          contentType: "application/json",
-          body: JSON.stringify(assessments),
-        });
-        return;
-      }
-      const singleMatch = /\/api\/project-assessments\/(\d+)$/.exec(url);
-      if (singleMatch) {
-        const assessmentId = Number(singleMatch[1]);
-        const found = assessments.find((a) => a.id === assessmentId);
-        if (found) {
-          await route.fulfill({
-            status: 200,
-            contentType: "application/json",
-            body: JSON.stringify(found),
-          });
-          return;
-        }
-      }
+    if (
+      method === "GET" &&
+      (await handleProjectAssessmentGet(route, url, assessments))
+    ) {
+      return;
     }
-
     if (method === "POST") {
-      const data = route.request().postDataJSON();
-      const newAssessment: IProjectAssessmentModel = {
-        id: 103,
-        description: data.description,
-        openOnUtc: data.openOn || new Date().toISOString(),
-        deadlineUtc: data.deadline || new Date(Date.now() + 86400000 * 7).toISOString(),
-        teamStatus: {
-          id: 503,
-          teamId: 1,
-          isComplete: false,
-          peerIds: [202, 203, 204],
-          peersThatNeedToEvaluateOthers: [
-            { id: 202, fullName: "Student Guts" },
-            { id: 203, fullName: "Alice TeamMate" },
-          ],
-        },
-      };
-      assessments.push(newAssessment);
-      await route.fulfill({
-        status: 201,
-        contentType: "application/json",
-        body: JSON.stringify(newAssessment),
-      });
+      await handleProjectAssessmentPost(route, assessments);
       return;
     }
-
     if (method === "DELETE") {
-      const idMatch = /\/api\/project-assessments\/(\d+)/.exec(url);
-      if (idMatch) {
-        const idToDelete = Number(idMatch[1]);
-        assessments = assessments.filter((a) => a.id !== idToDelete);
-      }
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({}),
-      });
+      assessments = await handleProjectAssessmentDelete(route, url, assessments);
       return;
     }
-
     if (method === "PUT") {
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({}),
-      });
+      await handleProjectAssessmentPut(
+        route,
+        url,
+        assessments,
+        syncMissingMembersForTeam1,
+      );
       return;
     }
 
@@ -644,14 +791,10 @@ export async function setupPeerAssessmentApiMocks(
         url.includes("/of-project-assessment/101/") &&
         url.includes("/of-team/1/")
       ) {
-        await route.fulfill({
-          status: 200,
-          contentType: "application/json",
-          body: JSON.stringify(status101Team1),
-        });
+        await fulfillJson(route, status101Team1);
         return;
       }
-      await handleStatusRoute(route, url);
+      await handleStatusRoute(route, url, status102Team1, status101Team1);
       return;
     }
 
@@ -660,35 +803,31 @@ export async function setupPeerAssessmentApiMocks(
         url,
       );
     if (method === "PUT" && inclusionMatch) {
-      status101Team1 = updateStatusPeerInclusion(
-        status101Team1,
+      await handlePeerInclusionPut(
+        route,
+        Number(inclusionMatch[1]),
         Number(inclusionMatch[3]),
-        Boolean(route.request().postDataJSON()),
+        teams,
+        excludedPeerIdsByAssessment,
+        (id) => (id === 102 ? status102Team1 : status101Team1),
+        (id, updated) => {
+          if (id === 102) {
+            status102Team1 = updated;
+          } else {
+            status101Team1 = updated;
+          }
+        },
       );
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify(status101Team1),
-      });
       return;
     }
 
     if (url.includes("/peer-assessments")) {
-      const body = method === "GET" ? mockEvaluationList101 : {};
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify(body),
-      });
+      await fulfillJson(route, method === "GET" ? mockEvaluationList101 : {});
       return;
     }
 
     if (url.includes("/my-result")) {
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify(mockMyResult102),
-      });
+      await fulfillJson(route, mockMyResult102);
       return;
     }
 

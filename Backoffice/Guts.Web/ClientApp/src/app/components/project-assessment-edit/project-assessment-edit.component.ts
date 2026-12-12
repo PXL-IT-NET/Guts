@@ -70,6 +70,27 @@ export class ProjectAssessmentEditComponent implements OnInit {
     let model = new ProjectAssessmentUpdateModel();
     model.id = this.projectAssessment.id;
     Object.assign(model, this.editAssessmentForm.getRawValue());
+
+    const oldDeadline = this.projectAssessment?.deadlineUtc
+      ? new Date(this.projectAssessment.deadlineUtc)
+      : null;
+    const newDeadline = model.deadline ? new Date(model.deadline) : null;
+    const isExtendedIntoFuture =
+      oldDeadline &&
+      newDeadline &&
+      !Number.isNaN(newDeadline.getTime()) &&
+      newDeadline.getTime() > oldDeadline.getTime() &&
+      newDeadline.getTime() > Date.now();
+
+    if (
+      isExtendedIntoFuture &&
+      !confirm(
+        "Extending the 'Closed on' deadline into the future will automatically include any current team members who are not yet part of this peer assessment (unless explicitly excluded by a teacher), including teams that already completed it — reopening those team assessments as incomplete.\n\nAre you sure you want to save the new deadline?",
+      )
+    ) {
+      return;
+    }
+
     this.loading = true;
     this.projectAssessmentService
       .updateProjectAssessment(model)

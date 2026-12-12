@@ -65,6 +65,11 @@ export class ProjectTeamEditComponent implements OnInit {
     this._incompleteAssessments.set(v);
   }
 
+  private readonly _openedAssessments = signal<ProjectAssessmentModel[]>([]);
+  public get openedAssessments(): ProjectAssessmentModel[] {
+    return this._openedAssessments();
+  }
+
   private readonly _hasPeerInclusionChanges = signal<boolean>(false);
   public get hasPeerInclusionChanges(): boolean {
     return this._hasPeerInclusionChanges();
@@ -133,6 +138,7 @@ export class ProjectTeamEditComponent implements OnInit {
             const openedAssessments = assessmentsResult.value.filter(
               (a) => a.isAfterOpenOn,
             );
+            this._openedAssessments.set([]);
             this.incompleteAssessments = [];
             openedAssessments.forEach((assessment) => {
               this.refreshAssessmentStatus(assessment);
@@ -154,6 +160,12 @@ export class ProjectTeamEditComponent implements OnInit {
           this.initialPeerIdsByAssessment.set(assessment.id, [
             ...(statusResult.value.peerIds || []),
           ]);
+          this._openedAssessments.update((current) => {
+            const withoutCurrent = current.filter(
+              (a) => a.id !== assessment.id,
+            );
+            return [...withoutCurrent, assessment].sort((a, b) => a.id - b.id);
+          });
           this._incompleteAssessments.update((current) => {
             const withoutCurrent = current.filter(
               (a) => a.id !== assessment.id,
@@ -168,6 +180,19 @@ export class ProjectTeamEditComponent implements OnInit {
           this.updateHasPeerInclusionChanges();
         }
       });
+  }
+
+  public getManageableAssessmentsForMember(
+    member: ITeamMemberModel,
+  ): ProjectAssessmentModel[] {
+    return this._openedAssessments().filter((assessment) => {
+      if (!assessment.teamStatus?.isComplete) {
+        return true;
+      }
+      const initialPeerIds =
+        this.initialPeerIdsByAssessment.get(assessment.id) || [];
+      return !initialPeerIds.includes(member.userId);
+    });
   }
 
   public isPeerIncluded(
@@ -193,6 +218,7 @@ export class ProjectTeamEditComponent implements OnInit {
         (id) => id !== member.userId,
       );
     }
+    this._openedAssessments.update((list) => [...list]);
     this._incompleteAssessments.update((list) => [...list]);
     this.updateHasPeerInclusionChanges();
   }
@@ -207,14 +233,16 @@ export class ProjectTeamEditComponent implements OnInit {
     assessment: ProjectAssessmentModel;
     member: ITeamMemberModel;
     isIncluded: boolean;
+    reopensCompleted: boolean;
   }[] {
     const changes: {
       assessment: ProjectAssessmentModel;
       member: ITeamMemberModel;
       isIncluded: boolean;
+      reopensCompleted: boolean;
     }[] = [];
 
-    for (const assessment of this.incompleteAssessments) {
+    for (const assessment of this._openedAssessments()) {
       const initialPeerIds =
         this.initialPeerIdsByAssessment.get(assessment.id) || [];
       for (const member of this.team.members || []) {
@@ -225,6 +253,9 @@ export class ProjectTeamEditComponent implements OnInit {
             assessment,
             member,
             isIncluded: currentlyIncluded,
+            reopensCompleted: Boolean(
+              assessment.teamStatus?.isComplete && currentlyIncluded,
+            ),
           });
         }
       }
@@ -238,6 +269,7 @@ export class ProjectTeamEditComponent implements OnInit {
       assessment: ProjectAssessmentModel;
       member: ITeamMemberModel;
       isIncluded: boolean;
+      reopensCompleted: boolean;
     }[],
   ): string {
     const lines: string[] = [
@@ -246,16 +278,25 @@ export class ProjectTeamEditComponent implements OnInit {
 
     for (const change of changes) {
       const action = change.isIncluded ? "include" : "exclude";
+      const suffix = change.reopensCompleted
+        ? " (reopens completed assessment)"
+        : "";
       lines.push(
-        `- '${change.assessment.description}': ${action} ${change.member.name}`,
+        `- '${change.assessment.description}': ${action} ${change.member.name}${suffix}`,
       );
     }
 
     const hasInclusions = changes.some((c) => c.isIncluded);
+    const hasCompletedReopens = changes.some((c) => c.reopensCompleted);
     const hasExclusions = changes.some((c) => !c.isIncluded);
 
     lines.push("");
-    if (hasInclusions) {
+    if (hasCompletedReopens) {
+      lines.push(
+        "• Reopening a completed assessment preserves all existing peer evaluations and marks the assessment as incomplete so teammates can evaluate the newly included peer(s) and the newly included peer(s) can evaluate everyone.",
+      );
+    }
+    if (hasInclusions && !hasCompletedReopens) {
       lines.push(
         "• Including a peer means that team members who have already submitted the assessment form will need to edit and save their evaluation again to assess the newly included peer(s).",
       );

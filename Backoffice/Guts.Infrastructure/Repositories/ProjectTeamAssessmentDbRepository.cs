@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Guts.Application;
@@ -16,17 +17,8 @@ internal class ProjectTeamAssessmentDbRepository : BaseDbRepository<IProjectTeam
 
     public async Task<IProjectTeamAssessment> LoadAsync(int projectAssessmentId, int teamId)
     {
-        IProjectTeamAssessment assessement = await _context.Set<ProjectTeamAssessment>()
+        IProjectTeamAssessment assessement = await QueryWithDetails()
             .Where(pta => pta.ProjectAssessment.Id == projectAssessmentId && pta.Team.Id == teamId)
-            .AsSplitQuery()
-            .Include(pta => pta.Team.TeamUsers)
-            .ThenInclude(tu => tu.User)
-            .Include(pta => pta.ProjectAssessment)
-            .Include(pta => pta.Peers)
-            .Include(pta => pta.PeerAssessments)
-            .ThenInclude(pa => pa.User)
-            .Include(pta => pta.PeerAssessments)
-            .ThenInclude(pa => pa.Subject)
             .FirstOrDefaultAsync();
 
         if (assessement == null)
@@ -34,6 +26,28 @@ internal class ProjectTeamAssessmentDbRepository : BaseDbRepository<IProjectTeam
             throw new DataNotFoundException();
         }
         return assessement;
+    }
+
+    public async Task<IReadOnlyList<IProjectTeamAssessment>> FindByProjectAssessmentIdAsync(int projectAssessmentId)
+    {
+        return await QueryWithDetails()
+            .Where(pta => pta.ProjectAssessment.Id == projectAssessmentId)
+            .ToListAsync();
+    }
+
+    private IQueryable<ProjectTeamAssessment> QueryWithDetails()
+    {
+        return _context.Set<ProjectTeamAssessment>()
+            .AsSplitQuery()
+            .Include(pta => pta.Team.TeamUsers)
+            .ThenInclude(tu => tu.User)
+            .Include(pta => pta.ProjectAssessment)
+            .Include(pta => pta.Peers)
+            .Include(pta => pta.ExcludedPeers)
+            .Include(pta => pta.PeerAssessments)
+            .ThenInclude(pa => pa.User)
+            .Include(pta => pta.PeerAssessments)
+            .ThenInclude(pa => pa.Subject);
     }
 
     public override async Task<IProjectTeamAssessment> UpdateAsync(IProjectTeamAssessment existingEntity)

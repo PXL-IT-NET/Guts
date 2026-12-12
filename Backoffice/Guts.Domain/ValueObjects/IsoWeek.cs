@@ -58,7 +58,9 @@ public sealed class IsoWeek : ValueObject<IsoWeek>, IComparable<IsoWeek>, IEquat
 
     public bool Contains(DateTime timestamp)
     {
-        DateTime utc = timestamp.Kind == DateTimeKind.Utc ? timestamp : timestamp.ToUniversalTime();
+        DateTime utc = timestamp.Kind == DateTimeKind.Local
+            ? timestamp.ToUniversalTime()
+            : DateTime.SpecifyKind(timestamp, DateTimeKind.Utc);
         return utc >= StartOfWeek && utc <= EndOfWeek;
     }
 

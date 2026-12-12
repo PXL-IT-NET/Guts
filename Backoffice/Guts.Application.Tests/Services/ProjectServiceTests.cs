@@ -10,6 +10,7 @@ using Guts.Common.Extensions;
 using Guts.Domain.CourseAggregate;
 using Guts.Domain.PeriodAggregate;
 using Guts.Domain.ProjectTeamAggregate;
+using Guts.Domain.ProjectTeamAssessmentAggregate;
 using Guts.Domain.Tests.Builders;
 using Guts.Domain.TopicAggregate.ProjectAggregate;
 using Guts.Domain.ValueObjects;
@@ -32,6 +33,7 @@ public class ProjectServiceTests
     private Mock<IProjectAssessmentFactory> _projectAssessmentFactoryMock;
     private Mock<IProjectAssessmentRepository> _projectAssessmentRepositoryMock;
     private Mock<ITestRunRepository> _testRunRepositoryMock;
+    private Mock<IProjectTeamAssessmentRepository> _projectTeamAssessmentRepositoryMock;
 
     [SetUp]
     public void Setup()
@@ -46,6 +48,7 @@ public class ProjectServiceTests
         _projectAssessmentFactoryMock = new Mock<IProjectAssessmentFactory>();
         _projectAssessmentRepositoryMock = new Mock<IProjectAssessmentRepository>();
         _testRunRepositoryMock = new Mock<ITestRunRepository>();
+        _projectTeamAssessmentRepositoryMock = new Mock<IProjectTeamAssessmentRepository>();
 
         _service = new ProjectService(_projectRepositoryMock.Object,
             _courseRepositoryMock.Object,
@@ -56,7 +59,8 @@ public class ProjectServiceTests
             _assignmentServiceMock.Object,
             _projectAssessmentRepositoryMock.Object, 
             _projectAssessmentFactoryMock.Object,
-            _testRunRepositoryMock.Object);
+            _testRunRepositoryMock.Object,
+            _projectTeamAssessmentRepositoryMock.Object);
     }
 
     [Test]
@@ -852,6 +856,8 @@ public class ProjectServiceTests
 
         _projectAssessmentRepositoryMock.Setup(repo => repo.GetByIdAsync(existingAssessment.Id))
             .ReturnsAsync(existingAssessment);
+        _projectTeamAssessmentRepositoryMock.Setup(repo => repo.FindByProjectAssessmentIdAsync(existingAssessment.Id))
+            .ReturnsAsync([]);
 
         //Act
         _service.UpdateProjectAssessmentAsync(existingAssessment.Id, description, openOnUtc, deadlineUtc).Wait();
@@ -860,5 +866,64 @@ public class ProjectServiceTests
         _projectAssessmentRepositoryMock.Verify(repo => repo.GetByIdAsync(existingAssessment.Id), Times.Once);
         existingAssessmentMock.Verify(a => a.Update(description, openOnUtc, deadlineUtc), Times.Once);
         _projectAssessmentRepositoryMock.Verify(repo => repo.UpdateAsync(existingAssessment), Times.Once);
+    }
+
+    [Test]
+    public void UpdateProjectAssessmentAsync_WhenDeadlineExtendedIntoFuture_ShouldSyncMissingTeamMembersAndUpdateChangedTeamAssessments()
+    {
+        //Arrange
+        DateTime oldDeadline = DateTime.UtcNow.AddDays(-1);
+        DateTime newDeadline = DateTime.UtcNow.AddDays(5);
+        DateTime openOnUtc = oldDeadline.AddDays(-7);
+        Mock<IProjectAssessment> existingAssessmentMock = new ProjectAssessmentMockBuilder()
+            .WithId()
+            .Build();
+        existingAssessmentMock.SetupGet(a => a.DeadlineUtc).Returns(oldDeadline);
+        IProjectAssessment existingAssessment = existingAssessmentMock.Object;
+        string description = Random.Shared.NextString();
+
+        var changedTeamAssessmentMock = new Mock<IProjectTeamAssessment>();
+        changedTeamAssessmentMock.Setup(ta => ta.SyncMissingTeamMembers()).Returns(true);
+
+        var unchangedTeamAssessmentMock = new Mock<IProjectTeamAssessment>();
+        unchangedTeamAssessmentMock.Setup(ta => ta.SyncMissingTeamMembers()).Returns(false);
+
+        _projectAssessmentRepositoryMock.Setup(repo => repo.GetByIdAsync(existingAssessment.Id))
+            .ReturnsAsync(existingAssessment);
+        _projectTeamAssessmentRepositoryMock.Setup(repo => repo.FindByProjectAssessmentIdAsync(existingAssessment.Id))
+            .ReturnsAsync((IReadOnlyList<IProjectTeamAssessment>)[changedTeamAssessmentMock.Object, unchangedTeamAssessmentMock.Object]);
+
+        //Act
+        _service.UpdateProjectAssessmentAsync(existingAssessment.Id, description, openOnUtc, newDeadline).Wait();
+
+        //Assert
+        _projectTeamAssessmentRepositoryMock.Verify(repo => repo.FindByProjectAssessmentIdAsync(existingAssessment.Id), Times.Once);
+        changedTeamAssessmentMock.Verify(ta => ta.SyncMissingTeamMembers(), Times.Once);
+        unchangedTeamAssessmentMock.Verify(ta => ta.SyncMissingTeamMembers(), Times.Once);
+        _projectTeamAssessmentRepositoryMock.Verify(repo => repo.UpdateAsync(changedTeamAssessmentMock.Object), Times.Once);
+        _projectTeamAssessmentRepositoryMock.Verify(repo => repo.UpdateAsync(unchangedTeamAssessmentMock.Object), Times.Never);
+    }
+
+    [Test]
+    public void UpdateProjectAssessmentAsync_WhenDeadlineNotExtendedOrStillInPast_ShouldNotSyncTeamAssessments()
+    {
+        //Arrange
+        DateTime oldDeadline = DateTime.UtcNow.AddDays(5);
+        DateTime shortenedDeadline = DateTime.UtcNow.AddDays(2);
+        DateTime openOnUtc = DateTime.UtcNow.AddDays(-5);
+        Mock<IProjectAssessment> existingAssessmentMock = new ProjectAssessmentMockBuilder()
+            .WithId()
+            .Build();
+        existingAssessmentMock.SetupGet(a => a.DeadlineUtc).Returns(oldDeadline);
+        IProjectAssessment existingAssessment = existingAssessmentMock.Object;
+
+        _projectAssessmentRepositoryMock.Setup(repo => repo.GetByIdAsync(existingAssessment.Id))
+            .ReturnsAsync(existingAssessment);
+
+        //Act
+        _service.UpdateProjectAssessmentAsync(existingAssessment.Id, "Updated", openOnUtc, shortenedDeadline).Wait();
+
+        //Assert
+        _projectTeamAssessmentRepositoryMock.Verify(repo => repo.FindByProjectAssessmentIdAsync(It.IsAny<int>()), Times.Never);
     }
 }

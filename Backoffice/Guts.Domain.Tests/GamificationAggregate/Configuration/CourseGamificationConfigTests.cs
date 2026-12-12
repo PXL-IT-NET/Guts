@@ -99,4 +99,18 @@ public class CourseGamificationConfigTests
         Assert.That(config.IsClassCompetitionActive, Is.False);
         Assert.That(config.IsTeamSynergyActive, Is.False);
     }
+
+    [Test]
+    public void EntityIdentityAndCourseReference_ShouldSupportEquality()
+    {
+        var course = new Guts.Domain.CourseAggregate.Course { Id = 10, Code = "C1", Name = "Course 1" };
+        var c1 = new CourseGamificationConfig(10) { Id = 5, Course = course };
+        var c2 = new CourseGamificationConfig(10) { Id = 5 };
+        var c3 = new CourseGamificationConfig(10) { Id = 6 };
+
+        Assert.That(c1.Course, Is.SameAs(course));
+        Assert.That(c1, Is.EqualTo(c2));
+        Assert.That(c1, Is.Not.EqualTo(c3));
+        Assert.That(c1.GetHashCode(), Is.EqualTo(c2.GetHashCode()));
+    }
 }

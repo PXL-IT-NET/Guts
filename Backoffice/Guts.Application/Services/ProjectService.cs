@@ -10,6 +10,7 @@ using Guts.Domain.AssignmentAggregate;
 using Guts.Domain.CourseAggregate;
 using Guts.Domain.PeriodAggregate;
 using Guts.Domain.ProjectTeamAggregate;
+using Guts.Domain.ProjectTeamAssessmentAggregate;
 using Guts.Domain.TopicAggregate.ProjectAggregate;
 using Guts.Domain.ValueObjects;
 
@@ -26,7 +27,8 @@ internal class ProjectService(
     IAssignmentService assignmentService,
     IProjectAssessmentRepository projectAssessmentRepository,
     IProjectAssessmentFactory assessmentFactory,
-    ITestRunRepository testRunRepository)
+    ITestRunRepository testRunRepository,
+    IProjectTeamAssessmentRepository projectTeamAssessmentRepository)
     : IProjectService
 {
     public async Task<IProject> GetOrCreateProjectAsync(string courseCode, string projectCode, int? periodId = null)
@@ -251,7 +253,20 @@ internal class ProjectService(
     public async Task UpdateProjectAssessmentAsync(int id, string description, DateTime openOnUtc, DateTime deadlineUtc)
     {
         IProjectAssessment existingAssessment = await projectAssessmentRepository.GetByIdAsync(id);
+        DateTime previousDeadlineUtc = existingAssessment.DeadlineUtc;
+
         existingAssessment.Update(description, openOnUtc, deadlineUtc);
         await projectAssessmentRepository.UpdateAsync(existingAssessment);
+
+        if (ProjectAssessmentDeadlinePolicy.IsDeadlineExtendedIntoFuture(previousDeadlineUtc, deadlineUtc, DateTime.UtcNow))
+        {
+            IReadOnlyList<IProjectTeamAssessment> teamAssessments =
+                await projectTeamAssessmentRepository.FindByProjectAssessmentIdAsync(existingAssessment.Id);
+
+            foreach (IProjectTeamAssessment teamAssessment in teamAssessments.Where(ta => ta.SyncMissingTeamMembers()))
+            {
+                await projectTeamAssessmentRepository.UpdateAsync(teamAssessment);
+            }
+        }
     }
 }

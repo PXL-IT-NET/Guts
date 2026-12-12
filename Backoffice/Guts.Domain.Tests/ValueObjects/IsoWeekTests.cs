@@ -125,6 +125,16 @@ public class IsoWeekTests
     }
 
     [Test]
+    public void Contains_UnspecifiedKindAtWeekBoundaries_ShouldTreatAsUtc()
+    {
+        var week = IsoWeek.From(2026, 43); // 2026-10-19 to 2026-10-25
+
+        Assert.That(week.Contains(new DateTime(2026, 10, 19, 0, 0, 0, DateTimeKind.Unspecified)), Is.True);
+        Assert.That(week.Contains(new DateTime(2026, 10, 25, 23, 59, 59, DateTimeKind.Unspecified)), Is.True);
+        Assert.That(week.Contains(new DateTime(2026, 10, 18, 23, 59, 59, DateTimeKind.Unspecified)), Is.False);
+    }
+
+    [Test]
     public void ComparisonAndEquality_ShouldOrderProperly()
     {
         var w1 = IsoWeek.From(2025, 52);
@@ -140,5 +150,22 @@ public class IsoWeekTests
         Assert.That(w1.CompareTo(w2), Is.LessThan(0));
         Assert.That(w4.CompareTo(w2), Is.GreaterThan(0));
         Assert.That(w2.CompareTo(w3), Is.Zero);
+    }
+
+    [Test]
+    public void CurrentEqualsGetHashCodeEqualityOperatorAndToString_ShouldBehaveCorrectly()
+    {
+        var current = IsoWeek.Current();
+        var w1 = IsoWeek.From(2026, 3);
+        var w2 = IsoWeek.From(2026, 3);
+        var w3 = IsoWeek.From(2026, 4);
+
+        Assert.That(current.Year, Is.GreaterThanOrEqualTo(2026));
+        Assert.That(w1.Equals((object)w2), Is.True);
+        Assert.That(w1.Equals((object)w3), Is.False);
+        Assert.That(w1.Equals("not a week"), Is.False);
+        Assert.That(w1.GetHashCode(), Is.EqualTo(w2.GetHashCode()));
+        Assert.That(w1 == w2, Is.True);
+        Assert.That(w1.ToString(), Is.EqualTo("W03-2026"));
     }
 }

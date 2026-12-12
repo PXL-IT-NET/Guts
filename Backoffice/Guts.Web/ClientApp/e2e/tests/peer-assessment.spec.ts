@@ -1,5 +1,8 @@
 import { test, expect } from "../fixtures/auth.fixture";
-import { setupPeerAssessmentApiMocks } from "../mocks/peer-assessment.mocks";
+import {
+  mockAssessmentList,
+  setupPeerAssessmentApiMocks,
+} from "../mocks/peer-assessment.mocks";
 import {
   ProjectAssessmentOverviewPage,
   PeerEvaluationFormPage,
@@ -325,11 +328,16 @@ test.describe("Project Team Peer Assessments (Feature 001)", () => {
     await expect(teamsPage.modalTitle).toContainText("Edit team");
     await expect(teamsPage.modalSaveButton).toBeDisabled();
 
-    // Incomplete assessment (101) shows peer inclusion checkboxes, completed assessment (102) does not
+    // Incomplete assessment (101) shows peer inclusion checkboxes for all members.
+    // Completed assessment (102) hides checkboxes for already-included peers (202),
+    // while showing an unchecked reopen checkbox for missing member Charlie Third (204).
     const charlieCheckbox101 = teamsPage.getPeerInclusionCheckbox(101, 204);
     await expect(charlieCheckbox101).toBeVisible();
     await expect(charlieCheckbox101).toBeChecked();
-    await expect(teamsPage.getPeerInclusionCheckbox(102, 204)).toHaveCount(0);
+    await expect(teamsPage.getPeerInclusionCheckbox(102, 202)).toHaveCount(0);
+    const charlieCheckbox102 = teamsPage.getPeerInclusionCheckbox(102, 204);
+    await expect(charlieCheckbox102).toBeVisible();
+    await expect(charlieCheckbox102).not.toBeChecked();
 
     // Exclude Charlie Third (204) from Sprint 1 Peer Assessment (101) -> Save changes button becomes enabled
     await charlieCheckbox101.uncheck();
@@ -435,5 +443,211 @@ test.describe("Project Team Peer Assessments (Feature 001)", () => {
     await expect(
       row2.getByRole("link", { name: "View my result" }),
     ).toHaveCount(0);
+  });
+
+  test("lector sees missing member on completed assessment, reopens it via Edit Team, and preserves existing peers (US-6, AC-5, AC-9)", async ({
+    teacherPage,
+  }) => {
+    await setupPeerAssessmentApiMocks(teacherPage);
+
+    const overviewPage = new ProjectAssessmentOverviewPage(teacherPage);
+    await overviewPage.goto(1, "proj1");
+
+    const row2 = overviewPage.getRowByDescription(
+      "Sprint 2 Peer Assessment (Completed)",
+    );
+    await expect(row2).toContainText("Completed");
+    await expect(overviewPage.getMissingPeersNotice(row2)).toContainText(
+      "Not included: Charlie Third",
+    );
+
+    const teamsPage = new ProjectTeamsPage(teacherPage);
+    await teamsPage.goto(1, "proj1");
+    await teamsPage.getTeamAccordionButton("Team 1").click();
+    await teacherPage.getByRole("button", { name: "Edit team" }).first().click();
+
+    await expect(teamsPage.modalTitle).toContainText("Edit team");
+    // Already-included peers on completed assessment 102 remain locked (no checkbox)
+    await expect(teamsPage.getPeerInclusionCheckbox(102, 202)).toHaveCount(0);
+    await expect(teamsPage.getPeerInclusionCheckbox(102, 203)).toHaveCount(0);
+
+    // Late joiner Charlie Third (204) shows the reopen checkbox
+    const charlieRow = teamsPage.getMemberRowInModal("Charlie Third");
+    await expect(charlieRow).toContainText("(reopens completed assessment)");
+    const charlieCheckbox102 = teamsPage.getPeerInclusionCheckbox(102, 204);
+    await expect(charlieCheckbox102).not.toBeChecked();
+
+    await charlieCheckbox102.check();
+    await expect(teamsPage.modalSaveButton).toBeEnabled();
+
+    teacherPage.once("dialog", async (dialog) => {
+      expect(dialog.message()).toContain(
+        "- 'Sprint 2 Peer Assessment (Completed)': include Charlie Third (reopens completed assessment)",
+      );
+      expect(dialog.message()).toContain(
+        "Reopening a completed assessment preserves all existing peer evaluations",
+      );
+      await dialog.accept();
+    });
+
+    await teamsPage.modalSaveButton.click();
+    await expect(teamsPage.modalContainer).toHaveCount(0);
+
+    // Return to overview -> Sprint 2 is now reopened (no longer Completed) with Charlie Third listed as needing to evaluate
+    await overviewPage.goto(1, "proj1");
+    const updatedRow2 = overviewPage.getRowByDescription(
+      "Sprint 2 Peer Assessment (Completed)",
+    );
+    await expect(
+      updatedRow2.locator("span.text-success", { hasText: "Completed" }),
+    ).toHaveCount(0);
+    await expect(updatedRow2).toContainText("Not open");
+    await expect(updatedRow2).toContainText(
+      "Charlie Third (Missed the closing deadline)",
+    );
+    await expect(overviewPage.getMissingPeersNotice(updatedRow2)).toHaveCount(0);
+  });
+
+  test("lector extends Closed on deadline into future: syncs missing members, reopens completed assessment, and respects manual exclusions (US-6, AC-1, AC-9)", async ({
+    teacherPage,
+  }) => {
+    await setupPeerAssessmentApiMocks(teacherPage);
+
+    // 1. Exclude Charlie Third (204) from Sprint 1 via Edit Team
+    const teamsPage = new ProjectTeamsPage(teacherPage);
+    await teamsPage.goto(1, "proj1");
+    await teamsPage.getTeamAccordionButton("Team 1").click();
+    await teacherPage.getByRole("button", { name: "Edit team" }).first().click();
+
+    await teamsPage.getPeerInclusionCheckbox(101, 204).uncheck();
+    teacherPage.once("dialog", async (dialog) => {
+      await dialog.accept();
+    });
+    await teamsPage.modalSaveButton.click();
+    await expect(teamsPage.modalContainer).toHaveCount(0);
+
+    // 2. Navigate to Peer Assessments overview -> both Sprint 1 (excluded) and Sprint 2 (late joiner) show Charlie Third not included
+    const overviewPage = new ProjectAssessmentOverviewPage(teacherPage);
+    await overviewPage.goto(1, "proj1");
+
+    const row1 = overviewPage.getRowByDescription("Sprint 1 Peer Assessment");
+    const row2 = overviewPage.getRowByDescription(
+      "Sprint 2 Peer Assessment (Completed)",
+    );
+    await expect(overviewPage.getMissingPeersNotice(row1)).toContainText(
+      "Not included: Charlie Third",
+    );
+    await expect(overviewPage.getMissingPeersNotice(row2)).toContainText(
+      "Not included: Charlie Third",
+    );
+
+    // 3. Extend Sprint 2 (expired & completed) deadline into the future
+    await row2.getByRole("button", { name: "Edit" }).click();
+    await expect(overviewPage.modalTitle).toContainText("Edit project assessment");
+
+    const futureDate = new Date(Date.now() + 86400000 * 14);
+    const futureLocal = futureDate.toISOString().slice(0, 16);
+    await overviewPage.fillEditModalDeadline(futureLocal);
+
+    // First dismiss confirmation -> modal stays open and Sprint 2 stays Completed
+    teacherPage.once("dialog", async (dialog) => {
+      expect(dialog.message()).toContain(
+        "Extending the 'Closed on' deadline into the future",
+      );
+      await dialog.dismiss();
+    });
+    await overviewPage.modalSaveChangesButton.click();
+    await expect(overviewPage.modalTitle).toContainText("Edit project assessment");
+
+    // Accept confirmation -> Sprint 2 reopens and includes non-excluded missing member Charlie Third
+    teacherPage.once("dialog", async (dialog) => {
+      await dialog.accept();
+    });
+    await overviewPage.modalSaveChangesButton.click();
+    await expect(overviewPage.modalTitle).toHaveCount(0);
+
+    await expect(row2).toContainText("Not completed");
+    await expect(row2).toContainText("Charlie Third");
+    await expect(overviewPage.getMissingPeersNotice(row2)).toHaveCount(0);
+
+    // 4. Extend Sprint 1 deadline into the future -> manually excluded Charlie Third must NOT be re-added
+    await row1.getByRole("button", { name: "Edit" }).click();
+    await overviewPage.fillEditModalDeadline(futureLocal);
+    teacherPage.once("dialog", async (dialog) => {
+      await dialog.accept();
+    });
+    await overviewPage.modalSaveChangesButton.click();
+    await expect(overviewPage.modalTitle).toHaveCount(0);
+
+    await expect(overviewPage.getMissingPeersNotice(row1)).toContainText(
+      "Not included: Charlie Third",
+    );
+  });
+
+  test("student who joined after expired deadline cannot evaluate until teacher extends Closed on deadline (US-6, AC-1, AC-9)", async ({
+    studentPage,
+  }) => {
+    const expiredAssessments = mockAssessmentList.map((a) =>
+      a.id === 101
+        ? {
+            ...a,
+            deadlineUtc: new Date(Date.now() - 3600000 * 24).toISOString(), // expired 1 day ago
+          }
+        : { ...a },
+    );
+
+    await setupPeerAssessmentApiMocks(studentPage, {
+      assessments: expiredAssessments,
+      status101Team1: {
+        id: 501,
+        teamId: 1,
+        isComplete: false,
+        peerIds: [203, 204], // Student 202 joined after expired deadline
+        peersThatNeedToEvaluateOthers: [
+          { id: 203, fullName: "Alice TeamMate" },
+        ],
+      },
+    });
+
+    const overviewPage = new ProjectAssessmentOverviewPage(studentPage);
+    await overviewPage.goto(1, "proj1");
+
+    const row1 = overviewPage.getRowByDescription("Sprint 1 Peer Assessment");
+    await expect(row1).toContainText("Not open");
+    await expect(row1).toContainText("(Missed the closing deadline)");
+    await expect(
+      row1.getByRole("link", { name: "Evaluate self and others" }),
+    ).toHaveCount(0);
+
+    // Simulate teacher extending Closed on deadline via API -> mock syncs Student 202 into peerIds
+    const newDeadline = new Date(Date.now() + 86400000 * 10).toISOString();
+    await studentPage.evaluate(async (deadline) => {
+      await fetch("/api/project-assessments/101", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: 101,
+          description: "Sprint 1 Peer Assessment",
+          openOn: new Date(Date.now() - 86400000 * 2).toISOString(),
+          deadline,
+        }),
+      });
+    }, newDeadline);
+
+    await overviewPage.goto(1, "proj1");
+    const updatedRow1 = overviewPage.getRowByDescription(
+      "Sprint 1 Peer Assessment",
+    );
+    const evaluateLink = updatedRow1.getByRole("link", {
+      name: "Evaluate self and others",
+    });
+    await expect(evaluateLink).toBeVisible();
+
+    await evaluateLink.click();
+    await studentPage.waitForURL(
+      "**/courses/1/projects/proj1/assessments/101/teams/1/evaluate",
+    );
+    const formPage = new PeerEvaluationFormPage(studentPage);
+    await expect(formPage.getRowForSubject("Alice TeamMate")).toBeVisible();
   });
 });

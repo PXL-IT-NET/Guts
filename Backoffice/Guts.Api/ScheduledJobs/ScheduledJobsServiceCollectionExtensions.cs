@@ -53,6 +53,9 @@ public static class ScheduledJobsServiceCollectionExtensions
             }
         });
 
+        // Sync/pause jobs before QuartzHostedService starts the scheduler and fires misfired triggers.
+        services.AddHostedService<ScheduledJobsSyncHostedService>();
+
         services.AddQuartzHostedService(options =>
         {
             options.WaitForJobsToComplete = true;
@@ -65,8 +68,6 @@ public static class ScheduledJobsServiceCollectionExtensions
                 !string.IsNullOrWhiteSpace(typeName) &&
                 typeName.StartsWith("Guts.Api.ScheduledJobs.", StringComparison.Ordinal);
         });
-
-        services.AddHostedService<ScheduledJobsSyncHostedService>();
 
         return services;
     }
