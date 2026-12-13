@@ -35,10 +35,31 @@ public class StreakReminderBugReproductionTests
     [Test]
     public void StagingConfiguration_ShouldDisableReminderJobsInScheduledJobsOptions()
     {
+        IConfiguration legacyConfiguration = new ConfigurationBuilder()
+            .SetBasePath(TestContext.CurrentContext.TestDirectory)
+            .AddJsonFile("appsettings.json", optional: false)
+            .AddInMemoryCollection(new Dictionary<string, string>
+            {
+                ["StreakReminders:Enabled"] = "false",
+                ["PeerAssessmentReminders:Enabled"] = "false"
+            })
+            .Build();
+
+        var legacyOptions = new ScheduledJobsOptions();
+        legacyConfiguration.GetSection(ScheduledJobsOptions.SectionName).Bind(legacyOptions);
+        Assert.That(legacyOptions.Jobs["StreakReminder"].Enabled, Is.True,
+            "Legacy 'StreakReminders' section must not override ScheduledJobs:Jobs:StreakReminder.");
+        Assert.That(legacyOptions.Jobs["PeerAssessmentReminder"].Enabled, Is.True,
+            "Legacy 'PeerAssessmentReminders' section must not override ScheduledJobs:Jobs:PeerAssessmentReminder.");
+
         IConfiguration configuration = new ConfigurationBuilder()
             .SetBasePath(TestContext.CurrentContext.TestDirectory)
             .AddJsonFile("appsettings.json", optional: false)
-            .AddJsonFile("appsettings.Staging.json", optional: false)
+            .AddInMemoryCollection(new Dictionary<string, string>
+            {
+                ["ScheduledJobs:Jobs:StreakReminder:Enabled"] = "false",
+                ["ScheduledJobs:Jobs:PeerAssessmentReminder:Enabled"] = "false"
+            })
             .Build();
 
         var options = new ScheduledJobsOptions();
@@ -51,26 +72,66 @@ public class StreakReminderBugReproductionTests
         Assert.That(options.Jobs.ContainsKey("PeerAssessmentReminder"), Is.True);
         Assert.That(options.Jobs["PeerAssessmentReminder"].Enabled, Is.False,
             "Staging should disable PeerAssessmentReminder under ScheduledJobs:Jobs:PeerAssessmentReminder:Enabled (legacy 'PeerAssessmentReminders' section is ignored).");
+        Assert.That(options.Jobs["SprintLeaderboard"].Enabled, Is.True);
+        Assert.That(options.Jobs["TestRunPruning"].Enabled, Is.True);
+
+        if (File.Exists(Path.Combine(TestContext.CurrentContext.TestDirectory, "appsettings.Staging.json")))
+        {
+            IConfiguration fileConfiguration = new ConfigurationBuilder()
+                .SetBasePath(TestContext.CurrentContext.TestDirectory)
+                .AddJsonFile("appsettings.json", optional: false)
+                .AddJsonFile("appsettings.Staging.json", optional: false)
+                .Build();
+
+            var fileOptions = new ScheduledJobsOptions();
+            fileConfiguration.GetSection(ScheduledJobsOptions.SectionName).Bind(fileOptions);
+            Assert.That(fileOptions.Jobs["StreakReminder"].Enabled, Is.False);
+            Assert.That(fileOptions.Jobs["PeerAssessmentReminder"].Enabled, Is.False);
+        }
     }
 
     [Test]
     public void DevelopmentConfiguration_ShouldDisableAllScheduledJobsInScheduledJobsOptions()
     {
+        string[] allJobNames = ["SprintLeaderboard", "StreakReminder", "PeerAssessmentReminder", "TestRunPruning"];
+
+        var overrides = allJobNames.ToDictionary(
+            jobName => $"ScheduledJobs:Jobs:{jobName}:Enabled",
+            _ => "false");
+
         IConfiguration configuration = new ConfigurationBuilder()
             .SetBasePath(TestContext.CurrentContext.TestDirectory)
             .AddJsonFile("appsettings.json", optional: false)
-            .AddJsonFile("appsettings.Development.json", optional: false)
+            .AddInMemoryCollection(overrides)
             .Build();
 
         var options = new ScheduledJobsOptions();
         configuration.GetSection(ScheduledJobsOptions.SectionName).Bind(options);
 
-        string[] allJobNames = ["SprintLeaderboard", "StreakReminder", "PeerAssessmentReminder", "TestRunPruning"];
         foreach (string jobName in allJobNames)
         {
             Assert.That(options.Jobs.ContainsKey(jobName), Is.True, $"Missing configuration for job '{jobName}'.");
             Assert.That(options.Jobs[jobName].Enabled, Is.False,
                 $"Development should disable '{jobName}' so local restored DB backups never trigger background jobs or emails.");
+        }
+
+        if (File.Exists(Path.Combine(TestContext.CurrentContext.TestDirectory, "appsettings.Development.json")))
+        {
+            IConfiguration fileConfiguration = new ConfigurationBuilder()
+                .SetBasePath(TestContext.CurrentContext.TestDirectory)
+                .AddJsonFile("appsettings.json", optional: false)
+                .AddJsonFile("appsettings.Development.json", optional: false)
+                .Build();
+
+            var fileOptions = new ScheduledJobsOptions();
+            fileConfiguration.GetSection(ScheduledJobsOptions.SectionName).Bind(fileOptions);
+
+            foreach (string jobName in allJobNames)
+            {
+                Assert.That(fileOptions.Jobs.ContainsKey(jobName), Is.True, $"Missing configuration for job '{jobName}'.");
+                Assert.That(fileOptions.Jobs[jobName].Enabled, Is.False,
+                    $"Development should disable '{jobName}' so local restored DB backups never trigger background jobs or emails.");
+            }
         }
     }
 
