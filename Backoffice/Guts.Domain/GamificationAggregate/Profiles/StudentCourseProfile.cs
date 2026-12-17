@@ -286,9 +286,21 @@ public class StudentCourseProfile : AggregateRoot
 
         if (isAuthentic)
         {
-            TotalXp += quickBonusXp;
-            LastXpEarnedAt = timestamp;
-            _events.Add(new GamificationEvent(Id, GamificationEventType.AssignmentCompletedQuickly, assignmentId, quickBonusXp, timestamp));
+            var existingQuickEvent = Events.FirstOrDefault(e =>
+                e.EventType == GamificationEventType.AssignmentCompletedQuickly && e.TargetId == assignmentId);
+
+            if (existingQuickEvent == null)
+            {
+                TotalXp += quickBonusXp;
+                AdvanceLastXpEarnedAt(timestamp);
+                _events.Add(new GamificationEvent(Id, GamificationEventType.AssignmentCompletedQuickly, assignmentId, quickBonusXp, timestamp));
+            }
+            else if (existingQuickEvent.XpEarned == 0)
+            {
+                existingQuickEvent.UpgradeXp(quickBonusXp, timestamp);
+                TotalXp += quickBonusXp;
+                AdvanceLastXpEarnedAt(timestamp);
+            }
         }
 
         if (isBadgesEnabled)
@@ -318,6 +330,67 @@ public class StudentCourseProfile : AggregateRoot
             AwardBadge(Badge.CleanSweep, timestamp);
         }
         return true;
+    }
+
+    public bool UpgradeAssignmentToAuthentic(
+        int assignmentId,
+        DateTime timestamp,
+        int? previousCompletionsCount = null,
+        bool isStreakEnabled = true,
+        bool isBadgesEnabled = true)
+    {
+        GamificationEvent completionEvent = Events.FirstOrDefault(e =>
+            e.EventType == GamificationEventType.AssignmentCompleted &&
+            e.TargetId == assignmentId &&
+            e.XpEarned == 0);
+
+        if (completionEvent == null)
+        {
+            return false;
+        }
+
+        const int completionXp = 50;
+        completionEvent.UpgradeXp(completionXp, timestamp);
+        TotalXp += completionXp;
+        AdvanceLastXpEarnedAt(timestamp);
+
+        NonAuthenticCompletionsCount = _events.Count(e =>
+            e.EventType == GamificationEventType.AssignmentCompleted && e.XpEarned == 0);
+
+        if (isStreakEnabled)
+        {
+            RecordWeeklyActivity(timestamp, isBadgesEnabled);
+        }
+
+        EvaluateQuickCompletionBonus(assignmentId, timestamp, previousCompletionsCount, isBadgesEnabled, isAuthentic: true);
+        return true;
+    }
+
+    public bool UpgradeChapterToAuthentic(int chapterId, DateTime timestamp)
+    {
+        GamificationEvent chapterEvent = Events.FirstOrDefault(e =>
+            e.EventType == GamificationEventType.ChapterCompleted &&
+            e.TargetId == chapterId &&
+            e.XpEarned == 0);
+
+        if (chapterEvent == null)
+        {
+            return false;
+        }
+
+        const int chapterXp = 100;
+        chapterEvent.UpgradeXp(chapterXp, timestamp);
+        TotalXp += chapterXp;
+        AdvanceLastXpEarnedAt(timestamp);
+        return true;
+    }
+
+    private void AdvanceLastXpEarnedAt(DateTime timestamp)
+    {
+        if (!LastXpEarnedAt.HasValue || timestamp > LastXpEarnedAt.Value)
+        {
+            LastXpEarnedAt = timestamp;
+        }
     }
 
     public bool AwardTeamSynergyBonus(int componentId, DateTime timestamp, bool isBadgesEnabled = true)

@@ -14,6 +14,8 @@ export interface IAssignmentAuthenticityModel {
   requiredElapsedMinutes?: number | null;
   solutionFileLocDelta?: number | null;
   hasSolutionFiles?: boolean | null;
+  hasHighBaselinePassRate?: boolean | null;
+  hasBulkProgressPacingViolation?: boolean | null;
 }
 
 export interface IAssignmentDetailModel extends IAssignmentModel {

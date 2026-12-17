@@ -53,30 +53,36 @@ internal static class AssignmentAuthenticityEvaluator
         IReadOnlyList<TestRunSnapshot> runs = await loadRunsAsync();
         IReadOnlyList<DateTime> fileModifyTimes = await loadFileModifyTimesAsync();
 
-        AssignmentCompletionWindow window = AssignmentAuthenticityPolicy.FindCompletionWindow(runs, assignmentTestIds);
-        IReadOnlyList<SolutionFileContent> baselineContents = null;
-        IReadOnlyList<SolutionFileContent> completionContents = null;
+        IReadOnlyList<AssignmentCompletionWindow> windows = AssignmentAuthenticityPolicy.FindCompletionWindows(runs, assignmentTestIds);
+        Dictionary<AssignmentCompletionWindow, (IReadOnlyCollection<SolutionFileContent> BaselineFiles, IReadOnlyCollection<SolutionFileContent> CompletionFiles)> solutionFilesByWindow = null;
 
-        if (window != null &&
-            window.FirstCompletionTimeUtc > window.FirstRunTimeUtc &&
-            fileModifyTimes is { Count: > 0 })
+        if (windows.Count > 0 && fileModifyTimes is { Count: > 0 })
         {
-            DateTime baselineCutoff = CapCutoff(window.BaselineCutoffUtc, upToDateUtc);
-            DateTime completionCutoff = CapCutoff(window.CompletionCutoffUtc, upToDateUtc);
+            solutionFilesByWindow = new Dictionary<AssignmentCompletionWindow, (IReadOnlyCollection<SolutionFileContent>, IReadOnlyCollection<SolutionFileContent>)>();
+            foreach (AssignmentCompletionWindow window in windows)
+            {
+                if (window.FirstCompletionTimeUtc <= window.FirstRunTimeUtc)
+                {
+                    continue;
+                }
 
-            IList<SolutionFile> baselineFiles = await loadFilesAtDateAsync(baselineCutoff);
-            IList<SolutionFile> completionFiles = await loadFilesAtDateAsync(completionCutoff);
+                DateTime baselineCutoff = CapCutoff(window.BaselineCutoffUtc, upToDateUtc);
+                DateTime completionCutoff = CapCutoff(window.CompletionCutoffUtc, upToDateUtc);
 
-            baselineContents = MapSolutionFileContents(baselineFiles);
-            completionContents = MapSolutionFileContents(completionFiles);
+                IList<SolutionFile> baselineFiles = await loadFilesAtDateAsync(baselineCutoff);
+                IList<SolutionFile> completionFiles = await loadFilesAtDateAsync(completionCutoff);
+
+                solutionFilesByWindow[window] = (
+                    MapSolutionFileContents(baselineFiles),
+                    MapSolutionFileContents(completionFiles));
+            }
         }
 
         return AssignmentAuthenticityPolicy.Evaluate(
             runs,
             fileModifyTimes,
             assignmentTestIds,
-            baselineContents,
-            completionContents);
+            solutionFilesByWindow);
     }
 
     private static DateTime CapCutoff(DateTime cutoffUtc, DateTime? upToDateUtc)

@@ -57,19 +57,23 @@ Teachers (`Lector`) are completely excluded from all rankings and do not have a 
   - **If** the user is a student (`Student` role), **Then**:
     1. **First-time Passing Test (`+10 XP`)**: For each passing `TestId` not previously recorded as a `PassedTest` event on the student's `StudentCourseProfile`, `10 XP` is awarded.
     2. **Weekly Streak Update**: If `IsWeeklyStreakEnabled == true`, the student's `WeeklyStreak` is updated for the ISO year/week of `testRun.CreateDateTime`.
-    3. **Authentic Assignment Completion Bonus (`+50 XP` + Speed Bonus)**: If the student has now passed **all** tests of the `Assignment` (and has not yet received `AssignmentCompleted` for it):
-       - When `config.RequireAuthenticCompletion == true`, authenticity is evaluated via `AssignmentAuthenticityPolicy` (`AC-9`, `DR-14`).
-       - If **authentic** (or `RequireAuthenticCompletion == false`), `50 XP` is awarded (`AssignmentCompleted`, `"Authentic completion bonus"`). Additionally, based on `previousCompletionsCount` of **authentic** (`XpEarned > 0`) completions in the same course and period:
-         - 1st completion (`0` previous): `+50 XP`
-         - 2nd completion (`1` previous): `+40 XP`
-         - 3rd completion (`2` previous): `+30 XP`
-         - 4th–10th completion (`3..9` previous): `+20 XP`
-         - 11th+ completion: `+0 XP`
-         If a quick bonus (`> 0 XP`) is awarded, an `AssignmentCompletedQuickly` event is logged and the `SpeedDemon` badge is awarded (if badges are enabled).
-       - If **non-authentic**, `AssignmentCompleted` is recorded with `XpEarned = 0` (incrementing `NonAuthenticCompletionsCount`), no `AssignmentCompletedQuickly` XP/event is awarded (and no Top-10 speed slot is consumed), while badges (`FirstVictory`, `HighFive`, `SpeedDemon` when in top-10 slot) are still awarded if `IsBadgesEnabled == true`.
-    4. **Authentic Chapter / Topic Completion Bonus (`+100 XP`)**: If the student has now passed **all** tests across **all** assignments in the `Topic` (and has not yet received `ChapterCompleted` for that topic):
+    3. **Authentic Assignment Completion Bonus (`+50 XP` + Speed Bonus & Reset-and-Redo Upgrade)**: If the student has now passed **all** tests of the `Assignment`:
+       - **First completion** (no prior `AssignmentCompleted` event):
+         - When `config.RequireAuthenticCompletion == true`, authenticity is evaluated via `AssignmentAuthenticityPolicy` (`AC-9`, `DR-14`).
+         - If **authentic** (or `RequireAuthenticCompletion == false`), `50 XP` is awarded (`AssignmentCompleted`, `"Authentic completion bonus"`). Additionally, based on `previousCompletionsCount` of **authentic** (`XpEarned > 0`) completions in the same course and period:
+           - 1st completion (`0` previous): `+50 XP`
+           - 2nd completion (`1` previous): `+40 XP`
+           - 3rd completion (`2` previous): `+30 XP`
+           - 4th–10th completion (`3..9` previous): `+20 XP`
+           - 11th+ completion: `+0 XP`
+           If a quick bonus (`> 0 XP`) is awarded, an `AssignmentCompletedQuickly` event is logged and the `SpeedDemon` badge is awarded (if badges are enabled).
+         - If **non-authentic**, `AssignmentCompleted` is recorded with `XpEarned = 0` (incrementing `NonAuthenticCompletionsCount`), no `AssignmentCompletedQuickly` XP/event is awarded (and no Top-10 speed slot is consumed), while badges (`FirstVictory`, `HighFive`, `SpeedDemon` when in top-10 slot) are still awarded if `IsBadgesEnabled == true`.
+       - **Subsequent redo after a non-authentic completion** (`AssignmentCompleted` exists with `XpEarned == 0`):
+         - If `EvaluateForAssignmentCompletionAsync` now returns `IsAuthentic == true` (or `RequireAuthenticCompletion == false`), the `AssignmentCompleted` event is upgraded to `50 XP` (at the redo completion timestamp, decrementing `NonAuthenticCompletionsCount`), `WeeklyStreak` is updated if `IsWeeklyStreakEnabled == true`, and the Top-10 Quick Completion Bonus (`AssignmentCompletedQuickly`) is evaluated against current authentic completions without duplicating `PassedTest` XP.
+    4. **Authentic Chapter / Topic Completion Bonus (`+100 XP`)**: If the student has now passed **all** tests across **all** assignments in the `Topic`:
        - When `config.RequireAuthenticCompletion == true`, the chapter is **authentic** if and only if **all** assignments in that topic that contain tests were completed authentically (`HasCompletedAssignmentAuthentically`).
-       - If **authentic** (or `RequireAuthenticCompletion == false`), `100 XP` is awarded (`ChapterCompleted`, `"Authentic chapter bonus"`). If **non-authentic**, `ChapterCompleted` is recorded with `XpEarned = 0`. In both cases, `CleanSweep` is awarded if `IsBadgesEnabled == true`.
+       - If no `ChapterCompleted` event exists yet: awards `100 XP` (`ChapterCompleted`, `"Authentic chapter bonus"`) when authentic (or `0 XP` when non-authentic), and awards `CleanSweep` if `IsBadgesEnabled == true`.
+       - If a `0-XP` `ChapterCompleted` event already exists and the chapter is now authentic, `ChapterCompleted` is upgraded to `100 XP`.
     5. **Team Synergy Bonus (`+30 XP`)**: If `IsTeamSynergyEnabled == true` and the student belongs to a `ProjectTeam` for the project topic where:
        - Every team member has passed at least one test of the component (`Overlaps`), AND
        - The union of passing tests across all team members covers 100% of the component's tests (`IsSubsetOf`),
@@ -285,6 +289,16 @@ Teachers (`Lector`) are completely excluded from all rankings and do not have a 
     $$\text{RequiredElapsedTime} = \text{Clamp}(\max(\text{locDuration}, \text{testDuration}),\ 5\text{ min},\ 20\text{ min})$$
     When no solution files exist (`locDelta == 0`), `testDuration` naturally drives the estimate. Elapsed time (`firstCompletionUtc - firstRunTimeUtc`) must be $\ge \text{RequiredElapsedTime}$.
   - **Required Progress Runs (`RequiredProgressRuns`)**: `1` post-baseline progress run when `RequiredElapsedTime < 10 minutes`, and `2` post-baseline progress runs (`MinimumProgressRunsAfterBaseline = 2`) when `RequiredElapsedTime >= 10 minutes` (capped at `Math.Min(baseRequiredRuns, totalAssignmentTests)` when no solution files exist).
+  - **Baseline Pass-Rate Limit (`MaxBaselinePassRate = 50%`)**:
+    - The attempt baseline run must pass at most `50%` of the assignment's tests (`(decimal)baselinePassedCount / totalAssignmentTests <= 0.50m`). Attempts whose baseline exceeds `50%` are marked `HasHighBaselinePassRate = true` and `IsAuthentic = false` (mitigating pre-solved first runs followed by waiting to finish the final test(s)).
+  - **Proportional Bulk-Progress Pacing (`BulkProgressThreshold = 60%`, `BulkProgressPaceFactor = 50%`)**:
+    - Applies when post-baseline remaining tests `remainingTests = totalAssignmentTests - baselinePassedCount >= 4` (`MinRemainingTestsForBulkProgressCheck = 4`).
+    - Each intermediate run before 100% completion where cumulative green tests set a new high records `(PassedCount, ElapsedSinceBaseline)`. If `(decimal)(passedCount - baselinePassedCount) / remainingTests >= 0.60m`, elapsed time since baseline must be at least `Math.Round(RequiredElapsedTime.Ticks * progressRatio * 0.50m, MidpointRounding.AwayFromZero)`; otherwise `HasBulkProgressPacingViolation = true` and `IsAuthentic = false` (mitigating fast single or split bulk pastes followed by an idle wait).
+  - **Reset-and-Redo Mitigation (`<= 20%` passing threshold)**:
+    - After a **non-authentic** completion (including high-baseline or bulk-jump rejections), if a subsequent test run causes cumulative passing tests to drop to `<= 20%` (`passedCount / totalAssignmentTests <= 0.20`), a new attempt window opens using that reset run as the new baseline.
+    - While in a reset attempt before any test passes increase, any further drop in passing tests (e.g. clearing multiple files from `2/10` down to `0/10` or recovering from a high baseline before progress) advances the attempt baseline (`baselineTimeUtc` and `baselinePassedCount`) to the lowest point and clears intermediate milestones without counting clearing edits as progress runs.
+    - An already-authentic completion (`IsAuthentic == true`) stops evaluation immediately and can never be downgraded by subsequent runs.
+    - Repeated reset-and-redo attempts are supported: the policy returns the **first authentic** completed attempt if any succeeds, or otherwise the **latest completed** attempt's diagnostics (preserving `IsCompleted == true` if a subsequent redo is still in progress).
   - **Scope**: Individual `TestRun`s & `SolutionFile`s for Chapter exercises; combined team `TestRun`s & `SolutionFile`s for Project components.
 
 ### AC-9: Authentic Completion Indicators & Student Transparency
@@ -293,8 +307,8 @@ Teachers (`Lector`) are completely excluded from all rankings and do not have a 
   - Teachers see a subtle warning pill (e.g., `⚠️ {count} non-authentic`) next to any student with `NonAuthenticCompletionsCount > 0`.
 - **Assignment Detail Page (`GET /api/assignments/{id}/foruser/{userId}` and `/forteam/{teamId}`)**:
   - When all assignment tests are green, `AssignmentDetailModel.Authenticity` (`IsCompleted = true`, `IsAuthentic`) is returned.
-  - Exact diagnostic fields (`CodeChangeRunsCount`, `ProgressRunsCount`, `ElapsedMinutes`, `UsedFallbackProgressCount`, `RequiredProgressRunsCount`, `RequiredElapsedMinutes`, `SolutionFileLocDelta`, `HasSolutionFiles`) are populated **only** for `Lector`s (`null` for students).
-  - Teachers see a compact diagnostic badge (`✅ Authentic Completion (2/2 progress runs, 8m/12m elapsed, 60 LOC delta)` / `⚠️ Non-Authentic Completion (...)`, or `no solution files` when absent); students see only the high-level outcome without exact numeric thresholds.
+  - Exact diagnostic fields (`CodeChangeRunsCount`, `ProgressRunsCount`, `ElapsedMinutes`, `UsedFallbackProgressCount`, `RequiredProgressRunsCount`, `RequiredElapsedMinutes`, `SolutionFileLocDelta`, `HasSolutionFiles`, `HasHighBaselinePassRate`, `HasBulkProgressPacingViolation`) are populated **only** for `Lector`s (`null` for students).
+  - Teachers see a compact diagnostic badge (`✅ Authentic Completion (2/2 progress runs, 8m/12m elapsed, 60 LOC delta)` / `⚠️ Non-Authentic Completion (...)`, appending `, high baseline` and/or `, rapid bulk jump` when triggered, or `no solution files` when absent); students see only the high-level outcome without exact numeric thresholds or diagnostic reason flags.
 - **Chapter Test Results Overview (`GET /api/courses/{courseId}/chapters/{chapterCode}/users/{userId}/summary`)**:
   - `AssignmentSummaryModel.IsAuthentic` (`bool?`: `null` when not completed, `true` when completed authentically, `false` when completed non-authentically) is returned for each chapter assignment.
   - Both **teachers and students** see a non-authentic warning badge (`⚠️ Non-authentic`) on each chapter assignment summary card where `isAuthentic === false` (without exposing numeric thresholds).

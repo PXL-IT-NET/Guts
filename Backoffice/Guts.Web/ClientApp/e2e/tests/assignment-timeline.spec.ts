@@ -360,6 +360,8 @@ test.describe("Assignment Test Run Timeline", () => {
             requiredElapsedMinutes: 12,
             solutionFileLocDelta: 60,
             hasSolutionFiles: true,
+            hasHighBaselinePassRate: true,
+            hasBulkProgressPacingViolation: true,
           },
         }),
       });
@@ -370,7 +372,7 @@ test.describe("Assignment Test Run Timeline", () => {
     await expect(teacherBadge).toBeVisible();
     await expect(teacherBadge).toContainText("Non-Authentic Completion");
     await expect(teacherBadge).toContainText(
-      "1/2 progress runs, 2m/12m elapsed, 60 LOC delta",
+      "1/2 progress runs, 2m/12m elapsed, 60 LOC delta, high baseline, rapid bulk jump",
     );
 
     await setupCourseApiMocks(studentPage);
@@ -402,6 +404,8 @@ test.describe("Assignment Test Run Timeline", () => {
             requiredElapsedMinutes: null,
             solutionFileLocDelta: null,
             hasSolutionFiles: null,
+            hasHighBaselinePassRate: null,
+            hasBulkProgressPacingViolation: null,
           },
         }),
       });
@@ -414,5 +418,7 @@ test.describe("Assignment Test Run Timeline", () => {
     await expect(studentBadge).not.toContainText("progress runs");
     await expect(studentBadge).not.toContainText("LOC delta");
     await expect(studentBadge).not.toContainText("12m");
+    await expect(studentBadge).not.toContainText("high baseline");
+    await expect(studentBadge).not.toContainText("rapid bulk jump");
   });
 });

@@ -207,6 +207,81 @@ public class AssignmentAuthenticityServiceTests
         Assert.That(result, Is.SameAs(topics));
     }
 
+    [Test]
+    public async Task EvaluateForUserAsync_NonAuthenticThenResetAndAuthenticRedo_LoadsSolutionFilesForResetWindowAndReturnsAuthentic()
+    {
+        DateTime resetTime = T0.AddMinutes(5);
+        DateTime completionTime = T0.AddMinutes(18);
+
+        _testRunRepositoryMock
+            .Setup(r => r.GetUserTestRunSnapshotsForAssignmentAsync(10, 42, null, default))
+            .ReturnsAsync([
+                new TestRunSnapshot(1, 42, T0, [new TestResultSnapshot(1, true), new TestResultSnapshot(2, true)]),
+                new TestRunSnapshot(2, 42, resetTime, [new TestResultSnapshot(1, false), new TestResultSnapshot(2, false)]),
+                new TestRunSnapshot(3, 42, T0.AddMinutes(11), [new TestResultSnapshot(1, true), new TestResultSnapshot(2, false)]),
+                new TestRunSnapshot(4, 42, completionTime, [new TestResultSnapshot(1, true), new TestResultSnapshot(2, true)])
+            ]);
+        _solutionFileRepositoryMock
+            .Setup(r => r.GetModifyDateTimesForUserAsync(10, 42, null, default))
+            .ReturnsAsync([T0, resetTime, T0.AddMinutes(11), completionTime]);
+
+        _solutionFileRepositoryMock
+            .Setup(r => r.GetAllLatestOfAssignmentForUserAsync(10, 42, resetTime.AddSeconds(2)))
+            .ReturnsAsync([SolutionFile.CreateNew(10, 42, "Calc.cs", "// starter")]);
+        _solutionFileRepositoryMock
+            .Setup(r => r.GetAllLatestOfAssignmentForUserAsync(10, 42, completionTime.AddSeconds(2)))
+            .ReturnsAsync([SolutionFile.CreateNew(10, 42, "Calc.cs", BuildLines(60))]);
+
+        var result = await _service.EvaluateForUserAsync(10, 42, TwoTests);
+
+        Assert.That(result.IsCompleted, Is.True);
+        Assert.That(result.IsAuthentic, Is.True);
+        Assert.That(result.SolutionFileLocDelta, Is.EqualTo(60));
+        Assert.That(result.FirstActivityUtc, Is.EqualTo(resetTime));
+        Assert.That(result.FirstCompletionUtc, Is.EqualTo(completionTime));
+    }
+
+    [Test]
+    public async Task EvaluateForUserAsync_RapidBulkJumpThenWait_ReturnsNonAuthenticWithBulkViolation()
+    {
+        HashSet<int> tenTests = Enumerable.Range(1, 10).ToHashSet();
+        DateTime bulkJumpTime = T0.AddMinutes(1);
+        DateTime completionTime = T0.AddMinutes(12);
+
+        _testRunRepositoryMock
+            .Setup(r => r.GetUserTestRunSnapshotsForAssignmentAsync(10, 42, null, default))
+            .ReturnsAsync([
+                BuildRun(1, 42, T0, tenTests, 0),
+                BuildRun(2, 42, bulkJumpTime, tenTests, 9),
+                BuildRun(3, 42, completionTime, tenTests, 10)
+            ]);
+        _solutionFileRepositoryMock
+            .Setup(r => r.GetModifyDateTimesForUserAsync(10, 42, null, default))
+            .ReturnsAsync([T0, bulkJumpTime, completionTime]);
+        _solutionFileRepositoryMock
+            .Setup(r => r.GetAllLatestOfAssignmentForUserAsync(10, 42, T0.AddSeconds(2)))
+            .ReturnsAsync([SolutionFile.CreateNew(10, 42, "Calc.cs", "// starter")]);
+        _solutionFileRepositoryMock
+            .Setup(r => r.GetAllLatestOfAssignmentForUserAsync(10, 42, completionTime.AddSeconds(2)))
+            .ReturnsAsync([SolutionFile.CreateNew(10, 42, "Calc.cs", BuildLines(48))]);
+
+        var result = await _service.EvaluateForUserAsync(10, 42, tenTests);
+
+        Assert.That(result.IsCompleted, Is.True);
+        Assert.That(result.IsAuthentic, Is.False);
+        Assert.That(result.HasBulkProgressPacingViolation, Is.True);
+        Assert.That(result.HasHighBaselinePassRate, Is.False);
+    }
+
+    private static TestRunSnapshot BuildRun(int runId, int userId, DateTime timestampUtc, IReadOnlySet<int> testIds, int passedCount)
+    {
+        return new TestRunSnapshot(
+            runId,
+            userId,
+            timestampUtc,
+            testIds.Select(id => new TestResultSnapshot(id, id <= passedCount)).ToList());
+    }
+
     private static string BuildLines(int count)
     {
         return string.Join(Environment.NewLine, Enumerable.Range(1, count).Select(i => $"int x{i} = {i};"));

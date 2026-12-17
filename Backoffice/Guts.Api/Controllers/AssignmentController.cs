@@ -150,7 +150,9 @@ public class AssignmentController(
                 ? (int)Math.Round(assessment.RequiredElapsedTime.TotalMinutes, MidpointRounding.AwayFromZero)
                 : null,
             SolutionFileLocDelta = includeDiagnostics ? assessment.SolutionFileLocDelta : null,
-            HasSolutionFiles = includeDiagnostics ? assessment.HasSolutionFiles : null
+            HasSolutionFiles = includeDiagnostics ? assessment.HasSolutionFiles : null,
+            HasHighBaselinePassRate = includeDiagnostics ? assessment.HasHighBaselinePassRate : null,
+            HasBulkProgressPacingViolation = includeDiagnostics ? assessment.HasBulkProgressPacingViolation : null
         };
     }
 

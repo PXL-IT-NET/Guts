@@ -153,25 +153,55 @@ public class GamificationService(
 
         if (!profile.HasCompletedAssignment(assignment.Id))
         {
-            bool isAuthentic = !config.RequireAuthenticCompletion ||
-                (await assignmentAuthenticityService.EvaluateForAssignmentCompletionAsync(
-                    assignment, profile.UserId, allAssignmentTestIds, testRunDateTime)).IsAuthentic;
-
+            bool isAuthentic = await IsAssignmentCompletionAuthenticAsync(assignment, profile.UserId, allAssignmentTestIds, testRunDateTime, config);
             int previousCompletions = await studentCourseProfileRepository.CountAssignmentCompletionsAsync(assignment.Id, courseId, periodId);
             profile.AwardAssignmentBonus(assignment.Id, testRunDateTime, previousCompletions, config.IsBadgesEnabled, isAuthentic);
+        }
+        else if (!profile.HasCompletedAssignmentAuthentically(assignment.Id))
+        {
+            bool isAuthentic = await IsAssignmentCompletionAuthenticAsync(assignment, profile.UserId, allAssignmentTestIds, testRunDateTime, config);
+            if (isAuthentic)
+            {
+                int previousCompletions = await studentCourseProfileRepository.CountAssignmentCompletionsAsync(assignment.Id, courseId, periodId);
+                profile.UpgradeAssignmentToAuthentic(
+                    assignment.Id,
+                    testRunDateTime,
+                    previousCompletions,
+                    config.IsWeeklyStreakEnabled,
+                    config.IsBadgesEnabled);
+            }
         }
 
         var topicAssignments = await assignmentRepository.GetByTopicWithTests(assignment.TopicId);
         var allTopicTestIds = topicAssignments.SelectMany(a => a.GetTestIds()).ToHashSet();
-        if (allTopicTestIds.Count > 0 && !profile.HasCompletedChapter(assignment.TopicId) && profile.HasPassedAllTests(allTopicTestIds))
+        if (allTopicTestIds.Count > 0 && profile.HasPassedAllTests(allTopicTestIds))
         {
             bool isChapterAuthentic = !config.RequireAuthenticCompletion ||
                 topicAssignments.Where(a => a.GetTestIds().Count > 0).All(a => profile.HasCompletedAssignmentAuthentically(a.Id));
 
-            profile.AwardChapterBonus(assignment.TopicId, testRunDateTime, config.IsBadgesEnabled, isChapterAuthentic);
+            if (!profile.HasCompletedChapter(assignment.TopicId))
+            {
+                profile.AwardChapterBonus(assignment.TopicId, testRunDateTime, config.IsBadgesEnabled, isChapterAuthentic);
+            }
+            else if (isChapterAuthentic)
+            {
+                profile.UpgradeChapterToAuthentic(assignment.TopicId, testRunDateTime);
+            }
         }
 
         return true;
+    }
+
+    private async Task<bool> IsAssignmentCompletionAuthenticAsync(
+        Assignment assignment,
+        int userId,
+        HashSet<int> allAssignmentTestIds,
+        DateTime testRunDateTime,
+        CourseGamificationConfig config)
+    {
+        return !config.RequireAuthenticCompletion ||
+               (await assignmentAuthenticityService.EvaluateForAssignmentCompletionAsync(
+                   assignment, userId, allAssignmentTestIds, testRunDateTime)).IsAuthentic;
     }
 
     private async Task CheckTeamSynergyBonusAsync(

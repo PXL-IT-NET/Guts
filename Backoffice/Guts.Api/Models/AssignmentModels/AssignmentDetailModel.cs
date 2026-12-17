@@ -31,4 +31,6 @@ public class AssignmentAuthenticityModel
     public int? RequiredElapsedMinutes { get; set; }
     public int? SolutionFileLocDelta { get; set; }
     public bool? HasSolutionFiles { get; set; }
+    public bool? HasHighBaselinePassRate { get; set; }
+    public bool? HasBulkProgressPacingViolation { get; set; }
 }

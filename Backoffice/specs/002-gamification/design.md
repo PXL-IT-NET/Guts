@@ -75,7 +75,7 @@ flowchart TD
      - `AwardPassedTestXp`: awards `10 XP` per unique passing test; when `isBadgesEnabled == true`, awards `FirstSpark` ($\ge 1$ passed test), `QuarterCentury` ($\ge 25$ passed tests), `HalfCentury` ($\ge 50$ passed tests), `CenturyClub` ($\ge 100$ passed tests), time-of-day badges (`NightOwl`, `EarlyBird`), and `WeekendWarrior` (evaluating time-of-day and weekend checks in `Europe/Brussels` local time while storing the UTC `timestamp` as `EarnedAt`).
      - `AwardAssignmentBonus`: awards `50 XP` (+ quick completion speed bonus) when `isAuthentic == true`, or records `0 XP` (incrementing `NonAuthenticCompletionsCount` and skipping `AssignmentCompletedQuickly`) when `isAuthentic == false`; when `isBadgesEnabled == true`, awards `FirstVictory`, `HighFive`, and `SpeedDemon` regardless of authenticity.
      - `AwardChapterBonus`: awards `100 XP` when `isAuthentic == true`, or records `0 XP` when `isAuthentic == false`; awards `CleanSweep` when `isBadgesEnabled == true`.
-     - `HasCompletedAssignmentAuthentically`, `HasPendingRetroactiveXpAdjustment`, `ReclaimNonAuthenticCompletionXp` (`XpEarned = 0` on non-authentic completion events, recalculates `TotalXp`/`LastXpEarnedAt`/`NonAuthenticCompletionsCount`, records pending student adjustment notice).
+     - `HasCompletedAssignmentAuthentically`, `HasPendingRetroactiveXpAdjustment`, `ReclaimNonAuthenticCompletionXp` (`XpEarned = 0` on non-authentic completion events, recalculates `TotalXp`/`LastXpEarnedAt`/`NonAuthenticCompletionsCount`, records pending student adjustment notice), `UpgradeAssignmentToAuthentic`, and `UpgradeChapterToAuthentic` (upgrades existing `0-XP` completion/quick/chapter events when a non-authentic completion is redone authentically).
      - `RecordWeeklyActivity`: updates `WeeklyStreak`; when `isBadgesEnabled == true`, awards `WarmingUp` (`CurrentStreak >= 2`), `OnFire` (`CurrentStreak >= 4`), `Unstoppable` (`CurrentStreak >= 6`), and `IronWill` (`CurrentStreak >= 8`).
      - `AwardTeamSynergyBonus`, `NeedsWeeklyStreakEvaluation`, `EvaluateWeeklyStreak`
      - `AwardBadge(Badge badge, DateTime timestamp)`: enforces `badge != null`, ensures each badge type is awarded at most once, records `StudentBadge`, and when `badge.XpReward > 0` and no `(BadgeEarned, badge.Value)` event exists yet, adds `badge.XpReward` to `TotalXp`, updates `LastXpEarnedAt` only when `!LastXpEarnedAt.HasValue || timestamp > LastXpEarnedAt.Value`, and adds `GamificationEvent(Id, GamificationEventType.BadgeEarned, badge.Value, badge.XpReward, timestamp)`.
@@ -186,7 +186,10 @@ flowchart TD
      - First test run serves as the baseline (files saved `<= firstRunTimeUtc + 2s` are consumed with the baseline).
      - `SolutionCodeDeltaCalculator` computes meaningful added/modified LOC between baseline and completion student/team files (ignoring blank/whitespace-only lines, solo `{`/`}` lines, and teacher solution files, without language-specific comment stripping).
      - Computes `RequiredElapsedTime = Clamp(Max(2m + locDelta * 10s, 2m + testCount * 45s), 5m, 20m)` and `RequiredProgressRuns` (`1` when `RequiredElapsedTime < 10m`, else `2`, capped by `testCount` only when no solution files exist).
-     - Requires `ElapsedTime >= RequiredElapsedTime` AND `ProgressRunsCount >= RequiredProgressRuns` (post-baseline hybrid progress runs where cumulative passing tests strictly increase OR at least one `SolutionFile` was modified within `+2s` of the run).
+     - Requires `ElapsedTime >= RequiredElapsedTime` AND `ProgressRunsCount >= RequiredProgressRuns` (post-baseline hybrid progress runs where cumulative passing tests strictly increase OR at least one `SolutionFile` was modified within `+2s` of the run) AND `!HasHighBaselinePassRate` AND `!HasBulkProgressPacingViolation`.
+     - **Variant A (`MaxBaselinePassRate = 0.50`)**: Flags `HasHighBaselinePassRate = true` if `(decimal)baselinePassedCount / totalAssignmentTests > 0.50m`.
+     - **Variant B (`MinRemainingTestsForBulkProgressCheck = 4`, `BulkProgressThreshold = 0.60`, `BulkProgressPaceFactor = 0.50`)**: Tracks intermediate passing-test milestones `(PassedCount, ElapsedSinceBaseline)` before 100% completion. When `remainingTests = totalAssignmentTests - baselinePassedCount >= 4`, if any milestone reaches `progressRatio = (decimal)(passedCount - baselinePassedCount) / remainingTests >= 0.60m` with `ElapsedSinceBaseline.Ticks < Math.Round(RequiredElapsedTime.Ticks * progressRatio * 0.50m, MidpointRounding.AwayFromZero)`, flags `HasBulkProgressPacingViolation = true`.
+     - Supports reset-and-redo mitigation after non-authentic completions (including high-baseline or bulk-jump rejections): a post-completion run where cumulative passing tests drop to `<= 20%` opens a new attempt window (advancing `baselineTimeUtc`/`baselinePassedCount` and clearing intermediate milestones if passing tests drop further before any progress), returning the first authentic completed attempt or the latest completed attempt's diagnostics.
 
 11. **`CourseGamificationConfig` (`CourseGamificationConfig.cs`)**:
    - Adds `RequireAuthenticCompletion` (default `true`).
@@ -419,7 +422,7 @@ flowchart TD
 - `POST api/courses/{courseId}/gamification/authenticity/reclaim` (`[Authorize(Roles = Role.Constants.Lector)]`):
   - Applies retroactive XP reclamation and returns `RetroactiveAuthenticityReclaimPreviewDto` (`Applied = true`).
 - `GET api/assignments/{assignmentId}/foruser/{userId}` and `/forteam/{teamId}`:
-  - Populates `AssignmentDetailModel.Authenticity` when all tests are passing (diagnostic counts, required thresholds, elapsed minutes, and LOC delta populated only when `IsLector()` is true).
+  - Populates `AssignmentDetailModel.Authenticity` when all tests are passing (diagnostic counts, required thresholds, elapsed minutes, LOC delta, `HasHighBaselinePassRate`, and `HasBulkProgressPacingViolation` populated only when `IsLector()` is true; `null` for students).
 - `GET api/courses/{courseId}/chapters/{chapterCode}/users/{userId}/summary`:
   - Populates `AssignmentSummaryModel.IsAuthentic` (`null` when incomplete, `true` when authentic, `false` when non-authentic) for both teachers and students.
 
@@ -477,6 +480,8 @@ flowchart TD
    - Highlights the student's class card (`isCurrentUserClass`) with a `"Your Class"` badge and displays only `Class Score` (`classScore pts`) and participating student count (`Average XP`, `Total XP`, and `Total Green Tests` are not displayed on the cards).
 7. **`AssignmentSummaryComponent` (`src/app/components/assignmentsummary/assignmentsummary.component.ts` & `.html`)**:
    - Displays a `⚠️ Non-authentic` warning badge (`[data-testid="assignment-non-authentic-badge"]`) for both teachers and students when `model.isAuthentic === false` (without exposing numeric thresholds).
+8. **`AssignmentDetailComponent` (`src/app/components/assignmentdetail/assignmentdetail.component.ts` & `.html`)**:
+   - Displays teacher-only authenticity diagnostics when diagnostic fields are populated (`high baseline` when `hasHighBaselinePassRate === true`, `rapid bulk jump` when `hasBulkProgressPacingViolation === true`), while students only see high-level completion status.
 
 ---
 

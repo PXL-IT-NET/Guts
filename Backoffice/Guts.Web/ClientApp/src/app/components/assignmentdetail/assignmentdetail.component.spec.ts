@@ -358,5 +358,87 @@ describe("AssignmentDetailComponent", () => {
     expect(component.authenticityDiagnosticsSummary).toBe(
       "1/2 progress runs, 4m/5m elapsed, no solution files",
     );
+
+    component.model = new AssignmentDetailModel(
+      createDetail({
+        authenticity: {
+          isCompleted: true,
+          isAuthentic: false,
+          codeChangeRunsCount: 2,
+          progressRunsCount: 2,
+          elapsedMinutes: 12,
+          usedFallbackProgressCount: false,
+          requiredProgressRunsCount: 2,
+          requiredElapsedMinutes: 10,
+          solutionFileLocDelta: 48,
+          hasSolutionFiles: true,
+          hasHighBaselinePassRate: true,
+          hasBulkProgressPacingViolation: false,
+        },
+      }),
+    );
+    expect(component.authenticityDiagnosticsSummary).toBe(
+      "2/2 progress runs, 12m/10m elapsed, 48 LOC delta, high baseline",
+    );
+
+    component.model = new AssignmentDetailModel(
+      createDetail({
+        authenticity: {
+          isCompleted: true,
+          isAuthentic: false,
+          codeChangeRunsCount: 2,
+          progressRunsCount: 2,
+          elapsedMinutes: 12,
+          usedFallbackProgressCount: false,
+          requiredProgressRunsCount: 2,
+          requiredElapsedMinutes: 10,
+          solutionFileLocDelta: 48,
+          hasSolutionFiles: true,
+          hasHighBaselinePassRate: false,
+          hasBulkProgressPacingViolation: true,
+        },
+      }),
+    );
+    expect(component.authenticityDiagnosticsSummary).toBe(
+      "2/2 progress runs, 12m/10m elapsed, 48 LOC delta, rapid bulk jump",
+    );
+
+    component.model = new AssignmentDetailModel(
+      createDetail({
+        authenticity: {
+          isCompleted: true,
+          isAuthentic: false,
+          codeChangeRunsCount: 2,
+          progressRunsCount: 2,
+          elapsedMinutes: 12,
+          usedFallbackProgressCount: false,
+          requiredProgressRunsCount: 2,
+          requiredElapsedMinutes: 10,
+          solutionFileLocDelta: 48,
+          hasSolutionFiles: true,
+          hasHighBaselinePassRate: true,
+          hasBulkProgressPacingViolation: true,
+        },
+      }),
+    );
+    expect(component.authenticityDiagnosticsSummary).toBe(
+      "2/2 progress runs, 12m/10m elapsed, 48 LOC delta, high baseline, rapid bulk jump",
+    );
+
+    component.model = new AssignmentDetailModel(
+      createDetail({
+        authenticity: {
+          isCompleted: true,
+          isAuthentic: false,
+          codeChangeRunsCount: null,
+          progressRunsCount: null,
+          elapsedMinutes: null,
+          usedFallbackProgressCount: null,
+          hasHighBaselinePassRate: null,
+          hasBulkProgressPacingViolation: null,
+        },
+      }),
+    );
+    expect(component.hasAuthenticityDiagnostics).toBeFalse();
   });
 });

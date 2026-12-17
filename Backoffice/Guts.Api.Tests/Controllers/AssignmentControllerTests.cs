@@ -660,7 +660,9 @@ public class AssignmentControllerTests
             RequiredProgressRuns: 2,
             RequiredElapsedTime: TimeSpan.FromMinutes(12),
             SolutionFileLocDelta: 60,
-            HasSolutionFiles: true);
+            HasSolutionFiles: true,
+            HasHighBaselinePassRate: true,
+            HasBulkProgressPacingViolation: true);
 
         _assignmentRepositoryMock.Setup(r => r.GetSingleWithTestsAndCourseAsync(assignment.Id)).ReturnsAsync(assignment);
         _assignmentServiceMock.Setup(s => s.GetResultsForUserAsync(assignment.Id, 10, null)).ReturnsAsync(resultsDto);
@@ -688,6 +690,8 @@ public class AssignmentControllerTests
         Assert.That(studentModel.Authenticity.RequiredElapsedMinutes, Is.Null);
         Assert.That(studentModel.Authenticity.SolutionFileLocDelta, Is.Null);
         Assert.That(studentModel.Authenticity.HasSolutionFiles, Is.Null);
+        Assert.That(studentModel.Authenticity.HasHighBaselinePassRate, Is.Null);
+        Assert.That(studentModel.Authenticity.HasBulkProgressPacingViolation, Is.Null);
 
         // Lector view: diagnostics populated
         _controller.ControllerContext = new ControllerContextBuilder().WithUser("99").WithRole(Role.Constants.Lector).Build();
@@ -702,5 +706,7 @@ public class AssignmentControllerTests
         Assert.That(lectorModel.Authenticity.RequiredElapsedMinutes, Is.EqualTo(12));
         Assert.That(lectorModel.Authenticity.SolutionFileLocDelta, Is.EqualTo(60));
         Assert.That(lectorModel.Authenticity.HasSolutionFiles, Is.True);
+        Assert.That(lectorModel.Authenticity.HasHighBaselinePassRate, Is.True);
+        Assert.That(lectorModel.Authenticity.HasBulkProgressPacingViolation, Is.True);
     }
 }

@@ -417,6 +417,430 @@ public class AssignmentAuthenticityPolicyTests
         Assert.That(multiWindow.CompletionCutoffUtc, Is.EqualTo(T0.AddMinutes(12).AddSeconds(2)));
     }
 
+    [Test]
+    public void Evaluate_NonAuthenticOneShotThenResetToZeroAndAuthenticRedo_ReturnsAuthenticWithRedoDiagnostics()
+    {
+        var runs = new[]
+        {
+            new TestRunSnapshot(1, 10, T0, [new TestResultSnapshot(1, true), new TestResultSnapshot(2, true)]),
+            new TestRunSnapshot(2, 10, T0.AddMinutes(5), [new TestResultSnapshot(1, false), new TestResultSnapshot(2, false)]),
+            new TestRunSnapshot(3, 10, T0.AddMinutes(8), [new TestResultSnapshot(1, true), new TestResultSnapshot(2, false)]),
+            new TestRunSnapshot(4, 10, T0.AddMinutes(12), [new TestResultSnapshot(1, true), new TestResultSnapshot(2, true)])
+        };
+        var fileTimes = new[] { T0, T0.AddMinutes(5), T0.AddMinutes(8), T0.AddMinutes(12) };
+
+        var result = AssignmentAuthenticityPolicy.Evaluate(runs, fileTimes, TwoTests);
+
+        Assert.That(result.IsCompleted, Is.True);
+        Assert.That(result.IsAuthentic, Is.True);
+        Assert.That(result.FirstActivityUtc, Is.EqualTo(T0.AddMinutes(5)));
+        Assert.That(result.FirstCompletionUtc, Is.EqualTo(T0.AddMinutes(12)));
+        Assert.That(result.ElapsedTime, Is.EqualTo(TimeSpan.FromMinutes(7)));
+        Assert.That(result.ProgressRunsCount, Is.EqualTo(2));
+    }
+
+    [Test]
+    public void Evaluate_NonAuthenticThenResetToTwentyPercentAndAuthenticRedo_ReturnsAuthentic()
+    {
+        HashSet<int> tenTests = Enumerable.Range(1, 10).ToHashSet();
+        var runs = new[]
+        {
+            new TestRunSnapshot(1, 10, T0, tenTests.Select(id => new TestResultSnapshot(id, true)).ToList()),
+            new TestRunSnapshot(2, 10, T0.AddMinutes(2), tenTests.Select(id => new TestResultSnapshot(id, id <= 2)).ToList()),
+            new TestRunSnapshot(3, 10, T0.AddMinutes(7), tenTests.Select(id => new TestResultSnapshot(id, id <= 6)).ToList()),
+            new TestRunSnapshot(4, 10, T0.AddMinutes(15), tenTests.Select(id => new TestResultSnapshot(id, true)).ToList())
+        };
+
+        var result = AssignmentAuthenticityPolicy.Evaluate(runs, [], tenTests);
+
+        Assert.That(result.IsCompleted, Is.True);
+        Assert.That(result.IsAuthentic, Is.True);
+        Assert.That(result.FirstActivityUtc, Is.EqualTo(T0.AddMinutes(2)));
+        Assert.That(result.FirstCompletionUtc, Is.EqualTo(T0.AddMinutes(15)));
+        Assert.That(result.ProgressRunsCount, Is.EqualTo(2));
+    }
+
+    [Test]
+    public void Evaluate_NonAuthenticThenDropAboveTwentyPercent_DoesNotOpenNewAttempt()
+    {
+        HashSet<int> tenTests = Enumerable.Range(1, 10).ToHashSet();
+        var runs = new[]
+        {
+            new TestRunSnapshot(1, 10, T0, tenTests.Select(id => new TestResultSnapshot(id, true)).ToList()),
+            new TestRunSnapshot(2, 10, T0.AddMinutes(2), tenTests.Select(id => new TestResultSnapshot(id, id <= 3)).ToList()),
+            new TestRunSnapshot(3, 10, T0.AddMinutes(8), tenTests.Select(id => new TestResultSnapshot(id, id <= 7)).ToList()),
+            new TestRunSnapshot(4, 10, T0.AddMinutes(16), tenTests.Select(id => new TestResultSnapshot(id, true)).ToList())
+        };
+
+        var result = AssignmentAuthenticityPolicy.Evaluate(runs, [], tenTests);
+
+        Assert.That(result.IsCompleted, Is.True);
+        Assert.That(result.IsAuthentic, Is.False);
+        Assert.That(result.FirstActivityUtc, Is.EqualTo(T0));
+        Assert.That(result.FirstCompletionUtc, Is.EqualTo(T0));
+    }
+
+    [Test]
+    public void Evaluate_MultiRunClearingFromTwentyPercentToZero_AdvancesBaselineAndDoesNotCountClearingAsProgress()
+    {
+        HashSet<int> twelveTests = Enumerable.Range(1, 12).ToHashSet();
+        var runs = new[]
+        {
+            new TestRunSnapshot(1, 10, T0, twelveTests.Select(id => new TestResultSnapshot(id, true)).ToList()),
+            new TestRunSnapshot(2, 10, T0.AddMinutes(2), twelveTests.Select(id => new TestResultSnapshot(id, id <= 2)).ToList()),
+            new TestRunSnapshot(3, 10, T0.AddMinutes(3), twelveTests.Select(id => new TestResultSnapshot(id, false)).ToList()),
+            new TestRunSnapshot(4, 10, T0.AddMinutes(15), twelveTests.Select(id => new TestResultSnapshot(id, true)).ToList())
+        };
+        var fileTimes = new[] { T0, T0.AddMinutes(2), T0.AddMinutes(3), T0.AddMinutes(15) };
+
+        var result = AssignmentAuthenticityPolicy.Evaluate(runs, fileTimes, twelveTests);
+
+        Assert.That(result.IsCompleted, Is.True);
+        Assert.That(result.IsAuthentic, Is.False);
+        Assert.That(result.FirstActivityUtc, Is.EqualTo(T0.AddMinutes(3)));
+        Assert.That(result.FirstCompletionUtc, Is.EqualTo(T0.AddMinutes(15)));
+        Assert.That(result.ProgressRunsCount, Is.EqualTo(1));
+        Assert.That(result.RequiredProgressRuns, Is.EqualTo(2));
+    }
+
+    [Test]
+    public void Evaluate_MultipleResets_FirstRedoNonAuthenticSecondRedoAuthentic_ReturnsAuthentic()
+    {
+        var runs = new[]
+        {
+            // Attempt 1: non-authentic one-shot
+            new TestRunSnapshot(1, 10, T0, [new TestResultSnapshot(1, true), new TestResultSnapshot(2, true)]),
+            // Attempt 2: reset, then completed too fast (1m < 5m) -> non-authentic
+            new TestRunSnapshot(2, 10, T0.AddMinutes(2), [new TestResultSnapshot(1, false), new TestResultSnapshot(2, false)]),
+            new TestRunSnapshot(3, 10, T0.AddMinutes(3), [new TestResultSnapshot(1, true), new TestResultSnapshot(2, true)]),
+            // Attempt 3: reset again, then authentic completion (7m >= 5m, 2 progress runs)
+            new TestRunSnapshot(4, 10, T0.AddMinutes(5), [new TestResultSnapshot(1, false), new TestResultSnapshot(2, false)]),
+            new TestRunSnapshot(5, 10, T0.AddMinutes(8), [new TestResultSnapshot(1, true), new TestResultSnapshot(2, false)]),
+            new TestRunSnapshot(6, 10, T0.AddMinutes(12), [new TestResultSnapshot(1, true), new TestResultSnapshot(2, true)])
+        };
+
+        var result = AssignmentAuthenticityPolicy.Evaluate(runs, [], TwoTests);
+
+        Assert.That(result.IsCompleted, Is.True);
+        Assert.That(result.IsAuthentic, Is.True);
+        Assert.That(result.FirstActivityUtc, Is.EqualTo(T0.AddMinutes(5)));
+        Assert.That(result.FirstCompletionUtc, Is.EqualTo(T0.AddMinutes(12)));
+    }
+
+    [Test]
+    public void Evaluate_FailedRedoReturnsLatestCompletedAttemptDiagnostics_AndInProgressRedoPreservesCompletedStatus()
+    {
+        var runs = new[]
+        {
+            // Attempt 1: non-authentic one-shot
+            new TestRunSnapshot(1, 10, T0, [new TestResultSnapshot(1, true), new TestResultSnapshot(2, true)]),
+            // Attempt 2: reset, completes too fast (2m < 5m) -> non-authentic
+            new TestRunSnapshot(2, 10, T0.AddMinutes(5), [new TestResultSnapshot(1, false), new TestResultSnapshot(2, false)]),
+            new TestRunSnapshot(3, 10, T0.AddMinutes(7), [new TestResultSnapshot(1, true), new TestResultSnapshot(2, true)]),
+            // Attempt 3: reset started, not completed yet
+            new TestRunSnapshot(4, 10, T0.AddMinutes(10), [new TestResultSnapshot(1, false), new TestResultSnapshot(2, false)])
+        };
+
+        var result = AssignmentAuthenticityPolicy.Evaluate(runs, [], TwoTests);
+
+        Assert.That(result.IsCompleted, Is.True);
+        Assert.That(result.IsAuthentic, Is.False);
+        Assert.That(result.FirstActivityUtc, Is.EqualTo(T0.AddMinutes(5)));
+        Assert.That(result.FirstCompletionUtc, Is.EqualTo(T0.AddMinutes(7)));
+    }
+
+    [Test]
+    public void Evaluate_AlreadyAuthenticCompletionFollowedByResetToZero_RemainsAuthentic()
+    {
+        var runs = new[]
+        {
+            new TestRunSnapshot(1, 10, T0, [new TestResultSnapshot(1, false), new TestResultSnapshot(2, false)]),
+            new TestRunSnapshot(2, 10, T0.AddMinutes(5), [new TestResultSnapshot(1, true), new TestResultSnapshot(2, false)]),
+            new TestRunSnapshot(3, 10, T0.AddMinutes(10), [new TestResultSnapshot(1, true), new TestResultSnapshot(2, true)]),
+            // Later student resets/breaks code -> must NOT downgrade authentic completion
+            new TestRunSnapshot(4, 10, T0.AddMinutes(20), [new TestResultSnapshot(1, false), new TestResultSnapshot(2, false)])
+        };
+
+        var result = AssignmentAuthenticityPolicy.Evaluate(runs, [], TwoTests);
+
+        Assert.That(result.IsCompleted, Is.True);
+        Assert.That(result.IsAuthentic, Is.True);
+        Assert.That(result.FirstActivityUtc, Is.EqualTo(T0));
+        Assert.That(result.FirstCompletionUtc, Is.EqualTo(T0.AddMinutes(10)));
+    }
+
+    [TestCase(6)]
+    [TestCase(8)]
+    public void Evaluate_HighBaselinePassRateThenWaitAndFinish_ReturnsNonAuthenticWithHighBaselineFlag(int baselinePassedCount)
+    {
+        HashSet<int> tenTests = Enumerable.Range(1, 10).ToHashSet();
+        var runs = new[]
+        {
+            BuildRun(1, T0, tenTests, baselinePassedCount),
+            BuildRun(2, T0.AddMinutes(5), tenTests, 9),
+            BuildRun(3, T0.AddMinutes(12), tenTests, 10)
+        };
+
+        var result = AssignmentAuthenticityPolicy.Evaluate(runs, [], tenTests);
+
+        Assert.That(result.IsCompleted, Is.True);
+        Assert.That(result.IsAuthentic, Is.False);
+        Assert.That(result.HasHighBaselinePassRate, Is.True);
+        Assert.That(result.HasBulkProgressPacingViolation, Is.False);
+    }
+
+    [Test]
+    public void Evaluate_ExactFiftyPercentBaselineBoundary_ReturnsAuthentic()
+    {
+        HashSet<int> tenTests = Enumerable.Range(1, 10).ToHashSet();
+        var runs = new[]
+        {
+            BuildRun(1, T0, tenTests, 5),
+            BuildRun(2, T0.AddMinutes(5), tenTests, 8),
+            BuildRun(3, T0.AddMinutes(12), tenTests, 10)
+        };
+
+        var result = AssignmentAuthenticityPolicy.Evaluate(runs, [], tenTests);
+
+        Assert.That(result.IsCompleted, Is.True);
+        Assert.That(result.IsAuthentic, Is.True);
+        Assert.That(result.HasHighBaselinePassRate, Is.False);
+        Assert.That(result.HasBulkProgressPacingViolation, Is.False);
+    }
+
+    [Test]
+    public void Evaluate_HighBaselineRecoveredViaPreProgressClearingAndPostCompletionReset_ReturnsAuthentic()
+    {
+        HashSet<int> tenTests = Enumerable.Range(1, 10).ToHashSet();
+
+        // Recovery 1: pre-progress clearing from 8/10 down to 0/10 advances baseline
+        var preProgressRecoveryRuns = new[]
+        {
+            BuildRun(1, T0, tenTests, 8),
+            BuildRun(2, T0.AddMinutes(1), tenTests, 0),
+            BuildRun(3, T0.AddMinutes(7), tenTests, 5),
+            BuildRun(4, T0.AddMinutes(14), tenTests, 10)
+        };
+
+        var preProgressResult = AssignmentAuthenticityPolicy.Evaluate(preProgressRecoveryRuns, [], tenTests);
+
+        Assert.That(preProgressResult.IsCompleted, Is.True);
+        Assert.That(preProgressResult.IsAuthentic, Is.True);
+        Assert.That(preProgressResult.HasHighBaselinePassRate, Is.False);
+        Assert.That(preProgressResult.FirstActivityUtc, Is.EqualTo(T0.AddMinutes(1)));
+
+        // Recovery 2: high-baseline completion fails first, then reset to <= 20% and authentic redo succeeds
+        var postCompletionRecoveryRuns = new[]
+        {
+            BuildRun(1, T0, tenTests, 8),
+            BuildRun(2, T0.AddMinutes(5), tenTests, 9),
+            BuildRun(3, T0.AddMinutes(12), tenTests, 10),
+            BuildRun(4, T0.AddMinutes(13), tenTests, 0),
+            BuildRun(5, T0.AddMinutes(19), tenTests, 5),
+            BuildRun(6, T0.AddMinutes(25), tenTests, 10)
+        };
+
+        var postCompletionResult = AssignmentAuthenticityPolicy.Evaluate(postCompletionRecoveryRuns, [], tenTests);
+
+        Assert.That(postCompletionResult.IsCompleted, Is.True);
+        Assert.That(postCompletionResult.IsAuthentic, Is.True);
+        Assert.That(postCompletionResult.HasHighBaselinePassRate, Is.False);
+        Assert.That(postCompletionResult.FirstActivityUtc, Is.EqualTo(T0.AddMinutes(13)));
+        Assert.That(postCompletionResult.FirstCompletionUtc, Is.EqualTo(T0.AddMinutes(25)));
+    }
+
+    [Test]
+    public void Evaluate_SingleRapidBulkJumpThenWait_ReturnsNonAuthenticWithBulkProgressViolation()
+    {
+        HashSet<int> tenTests = Enumerable.Range(1, 10).ToHashSet();
+        var runs = new[]
+        {
+            BuildRun(1, T0, tenTests, 0),
+            BuildRun(2, T0.AddMinutes(1), tenTests, 9),
+            BuildRun(3, T0.AddMinutes(12), tenTests, 10)
+        };
+
+        var result = AssignmentAuthenticityPolicy.Evaluate(runs, [], tenTests);
+
+        Assert.That(result.IsCompleted, Is.True);
+        Assert.That(result.IsAuthentic, Is.False);
+        Assert.That(result.HasBulkProgressPacingViolation, Is.True);
+        Assert.That(result.HasHighBaselinePassRate, Is.False);
+    }
+
+    [Test]
+    public void Evaluate_SplitRapidPastesThenWait_ReturnsNonAuthenticWithBulkProgressViolation()
+    {
+        HashSet<int> tenTests = Enumerable.Range(1, 10).ToHashSet();
+        var runs = new[]
+        {
+            BuildRun(1, T0, tenTests, 0),
+            BuildRun(2, T0.AddSeconds(30), tenTests, 4),
+            BuildRun(3, T0.AddMinutes(1), tenTests, 8),
+            BuildRun(4, T0.AddMinutes(12), tenTests, 10)
+        };
+
+        var result = AssignmentAuthenticityPolicy.Evaluate(runs, [], tenTests);
+
+        Assert.That(result.IsCompleted, Is.True);
+        Assert.That(result.IsAuthentic, Is.False);
+        Assert.That(result.HasBulkProgressPacingViolation, Is.True);
+        Assert.That(result.HasHighBaselinePassRate, Is.False);
+    }
+
+    [Test]
+    public void Evaluate_BulkProgressPacingExactSixtyPercentFiftyPercentBoundary_ChecksExactTicks()
+    {
+        HashSet<int> tenTests = Enumerable.Range(1, 10).ToHashSet();
+        var baselineFiles = new[] { new SolutionFileContent("App.cs", "") };
+        var completionFiles = new[] { new SolutionFileContent("App.cs", BuildLines(48)) }; // 48 LOC -> 10m required
+
+        // 60% * 50% * 10m = 3m00s required for reaching 6/10
+        var tooFastRuns = new[]
+        {
+            BuildRun(1, T0, tenTests, 0),
+            BuildRun(2, T0.AddMinutes(2).AddSeconds(59), tenTests, 6),
+            BuildRun(3, T0.AddMinutes(10), tenTests, 10)
+        };
+        var tooFastResult = AssignmentAuthenticityPolicy.Evaluate(
+            tooFastRuns,
+            [T0, T0.AddMinutes(2).AddSeconds(59), T0.AddMinutes(10)],
+            tenTests,
+            baselineFiles,
+            completionFiles);
+
+        Assert.That(tooFastResult.RequiredElapsedTime, Is.EqualTo(TimeSpan.FromMinutes(10)));
+        Assert.That(tooFastResult.IsCompleted, Is.True);
+        Assert.That(tooFastResult.IsAuthentic, Is.False);
+        Assert.That(tooFastResult.HasBulkProgressPacingViolation, Is.True);
+
+        var exactBoundaryRuns = new[]
+        {
+            BuildRun(1, T0, tenTests, 0),
+            BuildRun(2, T0.AddMinutes(3), tenTests, 6),
+            BuildRun(3, T0.AddMinutes(10), tenTests, 10)
+        };
+        var exactBoundaryResult = AssignmentAuthenticityPolicy.Evaluate(
+            exactBoundaryRuns,
+            [T0, T0.AddMinutes(3), T0.AddMinutes(10)],
+            tenTests,
+            baselineFiles,
+            completionFiles);
+
+        Assert.That(exactBoundaryResult.RequiredElapsedTime, Is.EqualTo(TimeSpan.FromMinutes(10)));
+        Assert.That(exactBoundaryResult.IsCompleted, Is.True);
+        Assert.That(exactBoundaryResult.IsAuthentic, Is.True);
+        Assert.That(exactBoundaryResult.HasBulkProgressPacingViolation, Is.False);
+    }
+
+    [Test]
+    public void Evaluate_LegitimateCascadingTestsAfterRealWork_ReturnsAuthentic()
+    {
+        HashSet<int> tenTests = Enumerable.Range(1, 10).ToHashSet();
+        var runs = new[]
+        {
+            BuildRun(1, T0, tenTests, 0),
+            BuildRun(2, T0.AddMinutes(6), tenTests, 9),
+            BuildRun(3, T0.AddMinutes(11), tenTests, 10)
+        };
+
+        var result = AssignmentAuthenticityPolicy.Evaluate(runs, [], tenTests);
+
+        Assert.That(result.IsCompleted, Is.True);
+        Assert.That(result.IsAuthentic, Is.True);
+        Assert.That(result.HasBulkProgressPacingViolation, Is.False);
+    }
+
+    [Test]
+    public void Evaluate_LegitimateFastStartThenStuckOnFinalTest_ReturnsAuthentic()
+    {
+        HashSet<int> tenTests = Enumerable.Range(1, 10).ToHashSet();
+        var runs = new[]
+        {
+            BuildRun(1, T0, tenTests, 0),
+            BuildRun(2, T0.AddMinutes(2), tenTests, 3),
+            BuildRun(3, T0.AddMinutes(4), tenTests, 6),
+            BuildRun(4, T0.AddMinutes(6), tenTests, 9),
+            BuildRun(5, T0.AddMinutes(14), tenTests, 10)
+        };
+
+        var result = AssignmentAuthenticityPolicy.Evaluate(runs, [], tenTests);
+
+        Assert.That(result.IsCompleted, Is.True);
+        Assert.That(result.IsAuthentic, Is.True);
+        Assert.That(result.HasBulkProgressPacingViolation, Is.False);
+    }
+
+    [Test]
+    public void Evaluate_SmallAssignmentWithFewerThanFourRemainingTests_SkipsBulkProgressCheck()
+    {
+        HashSet<int> threeTests = Enumerable.Range(1, 3).ToHashSet();
+        var runs = new[]
+        {
+            BuildRun(1, T0, threeTests, 0),
+            BuildRun(2, T0.AddSeconds(30), threeTests, 2),
+            BuildRun(3, T0.AddMinutes(6), threeTests, 3)
+        };
+
+        var result = AssignmentAuthenticityPolicy.Evaluate(runs, [], threeTests);
+
+        Assert.That(result.IsCompleted, Is.True);
+        Assert.That(result.IsAuthentic, Is.True);
+        Assert.That(result.HasBulkProgressPacingViolation, Is.False);
+    }
+
+    [Test]
+    public void Evaluate_BulkJumpViolationThenResetToZeroAndAuthenticRedo_ReturnsAuthentic()
+    {
+        HashSet<int> tenTests = Enumerable.Range(1, 10).ToHashSet();
+        var runs = new[]
+        {
+            BuildRun(1, T0, tenTests, 0),
+            BuildRun(2, T0.AddMinutes(1), tenTests, 9),
+            BuildRun(3, T0.AddMinutes(12), tenTests, 10),
+            BuildRun(4, T0.AddMinutes(14), tenTests, 0),
+            BuildRun(5, T0.AddMinutes(20), tenTests, 5),
+            BuildRun(6, T0.AddMinutes(26), tenTests, 10)
+        };
+
+        var result = AssignmentAuthenticityPolicy.Evaluate(runs, [], tenTests);
+
+        Assert.That(result.IsCompleted, Is.True);
+        Assert.That(result.IsAuthentic, Is.True);
+        Assert.That(result.HasBulkProgressPacingViolation, Is.False);
+        Assert.That(result.HasHighBaselinePassRate, Is.False);
+        Assert.That(result.FirstActivityUtc, Is.EqualTo(T0.AddMinutes(14)));
+        Assert.That(result.FirstCompletionUtc, Is.EqualTo(T0.AddMinutes(26)));
+    }
+
+    [Test]
+    public void Evaluate_HighBaselineAndRapidBulkJumpCombined_ReturnsBothViolationFlagsTrue()
+    {
+        HashSet<int> tenTests = Enumerable.Range(1, 10).ToHashSet();
+        var runs = new[]
+        {
+            BuildRun(1, T0, tenTests, 6),              // 60% baseline (> 50%), remainingTests = 4
+            BuildRun(2, T0.AddSeconds(30), tenTests, 9), // +3/4 (75% of remaining) in 30s
+            BuildRun(3, T0.AddMinutes(12), tenTests, 10)
+        };
+
+        var result = AssignmentAuthenticityPolicy.Evaluate(runs, [], tenTests);
+
+        Assert.That(result.IsCompleted, Is.True);
+        Assert.That(result.IsAuthentic, Is.False);
+        Assert.That(result.HasHighBaselinePassRate, Is.True);
+        Assert.That(result.HasBulkProgressPacingViolation, Is.True);
+    }
+
+    private static TestRunSnapshot BuildRun(int testRunId, DateTime timestampUtc, IReadOnlySet<int> testIds, int passedCount)
+    {
+        return new TestRunSnapshot(
+            testRunId,
+            10,
+            timestampUtc,
+            testIds.Select(id => new TestResultSnapshot(id, id <= passedCount)).ToList());
+    }
+
     private static string BuildLines(int count)
     {
         return string.Join(Environment.NewLine, Enumerable.Range(1, count).Select(i => $"int x{i} = {i};"));

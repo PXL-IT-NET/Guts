@@ -932,4 +932,35 @@ public class StudentCourseProfileTests
         profile.RecordLeaderboardVisit(reclaimTime.AddMinutes(5));
         Assert.That(profile.HasPendingRetroactiveXpAdjustment(), Is.False);
     }
+
+    [Test]
+    public void UpgradeAssignmentToAuthentic_And_UpgradeChapterToAuthentic_UpgradesZeroXpEventsIncludingReclaimedQuickBonus()
+    {
+        var profile = _factory.CreateNew(1, 2, 3);
+        var t1 = new DateTime(2026, 10, 20, 12, 0, 0, DateTimeKind.Utc);
+        var tReclaim = t1.AddDays(1);
+        var tRedo = t1.AddDays(7);
+
+        profile.AwardPassedTestXp(1, t1, isStreakEnabled: true, isBadgesEnabled: false); // +10
+        profile.AwardAssignmentBonus(10, t1, previousCompletionsCount: 0, isBadgesEnabled: false, isAuthentic: true); // +50 + 50
+        profile.AwardChapterBonus(1, t1, isBadgesEnabled: false, isAuthentic: true); // +100
+        profile.ReclaimNonAuthenticCompletionXp(new HashSet<int> { 10 }, new HashSet<int> { 1 }, tReclaim);
+        Assert.That(profile.TotalXp, Is.EqualTo(10));
+        Assert.That(profile.NonAuthenticCompletionsCount, Is.EqualTo(1));
+
+        bool upgradedAssignment = profile.UpgradeAssignmentToAuthentic(10, tRedo, previousCompletionsCount: 1, isStreakEnabled: true, isBadgesEnabled: false);
+        bool upgradedChapter = profile.UpgradeChapterToAuthentic(1, tRedo);
+        bool duplicateAssignmentUpgrade = profile.UpgradeAssignmentToAuthentic(10, tRedo.AddMinutes(1), previousCompletionsCount: 0, isStreakEnabled: true, isBadgesEnabled: false);
+        bool duplicateChapterUpgrade = profile.UpgradeChapterToAuthentic(1, tRedo.AddMinutes(1));
+
+        Assert.That(upgradedAssignment, Is.True);
+        Assert.That(upgradedChapter, Is.True);
+        Assert.That(duplicateAssignmentUpgrade, Is.False);
+        Assert.That(duplicateChapterUpgrade, Is.False);
+        Assert.That(profile.NonAuthenticCompletionsCount, Is.EqualTo(0));
+        Assert.That(profile.HasCompletedAssignmentAuthentically(10), Is.True);
+        Assert.That(profile.WeeklyStreak.CurrentStreak, Is.EqualTo(2));
+        Assert.That(profile.TotalXp, Is.EqualTo(10 + 50 + 40 + 100)); // +40 quick bonus for 2nd completion
+        Assert.That(profile.Events.Count(e => e.EventType == GamificationEventType.AssignmentCompletedQuickly && e.TargetId == 10), Is.EqualTo(1));
+    }
 }

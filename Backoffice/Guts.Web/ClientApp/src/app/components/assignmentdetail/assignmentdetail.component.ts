@@ -132,7 +132,17 @@ export class AssignmentDetailComponent implements OnChanges {
       codePart = `, ${auth.solutionFileLocDelta} LOC delta`;
     }
 
-    return `${this.authenticityMetricLabel}, ${timePart}${codePart}`;
+    const reasonParts: string[] = [];
+    if (auth.hasHighBaselinePassRate === true) {
+      reasonParts.push("high baseline");
+    }
+    if (auth.hasBulkProgressPacingViolation === true) {
+      reasonParts.push("rapid bulk jump");
+    }
+    const reasonSuffix =
+      reasonParts.length > 0 ? `, ${reasonParts.join(", ")}` : "";
+
+    return `${this.authenticityMetricLabel}, ${timePart}${codePart}${reasonSuffix}`;
   }
 
   ngOnChanges(_changes: SimpleChanges) {

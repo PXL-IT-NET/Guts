@@ -34,6 +34,15 @@ public class GamificationEvent : Entity
         XpEarned = 0;
     }
 
+    internal void UpgradeXp(int xpEarned, DateTime createdAt)
+    {
+        Contracts.Require(xpEarned > 0, "XpEarned must be positive.");
+        Contracts.Require(createdAt != default, "CreatedAt must be a valid date.");
+
+        XpEarned = xpEarned;
+        CreatedAt = createdAt;
+    }
+
     protected override IEnumerable<object> GetIdComponents()
     {
         yield return Id;

@@ -2672,4 +2672,179 @@ public class GamificationServiceTests
             s => s.EvaluateForTeamAsync(43, 99, It.IsAny<IReadOnlySet<int>>(), It.IsAny<DateTime?>()),
             Times.Once);
     }
+
+    [Test]
+    public async Task ProcessTestRunAsync_WhenNonAuthenticAssignmentIsLaterRedoneAuthentically_ShouldUpgradeAssignmentSpeedAndChapterBonuses()
+    {
+        const int assignmentId = 42;
+        const int courseId = 10;
+        const int periodId = 1;
+        const int userId = 5;
+        var initialCompletionTime = new DateTime(2026, 10, 20, 12, 0, 0, DateTimeKind.Utc);
+        var authenticRedoTime = initialCompletionTime.AddDays(7);
+
+        var chapter = new Chapter { Id = 7, CourseId = courseId, PeriodId = periodId };
+        var assignment = new Assignment { Id = assignmentId, TopicId = 7, Topic = chapter };
+        assignment.LoadTests((List<Test>)[new() { Id = 1, TestName = "Test1" }, new() { Id = 2, TestName = "Test2" }]);
+        chapter.Assignments = (List<Assignment>)[assignment];
+
+        _assignmentRepositoryMock.Setup(r => r.GetSingleWithTestsAndCourseAsync(assignmentId)).ReturnsAsync(assignment);
+        _assignmentRepositoryMock.Setup(r => r.GetByTopicWithTests(7)).ReturnsAsync((List<Assignment>)[assignment]);
+        _courseGamificationConfigRepositoryMock.Setup(r => r.GetByCourseIdAsync(courseId))
+            .ReturnsAsync(new CourseGamificationConfig(courseId)
+            {
+                IsGamificationEnabled = true,
+                IsWeeklyStreakEnabled = true,
+                IsBadgesEnabled = true,
+                RequireAuthenticCompletion = true
+            });
+
+        var profile = new StudentCourseProfile(userId, courseId, periodId);
+        _studentCourseProfileRepositoryMock.Setup(r => r.GetByUserCourseAndPeriodAsync(userId, courseId, periodId))
+            .ReturnsAsync(profile);
+        _studentCourseProfileRepositoryMock.Setup(r => r.CountAssignmentCompletionsAsync(assignmentId, courseId, periodId))
+            .ReturnsAsync(0);
+
+        // First completion is non-authentic
+        _authenticityServiceMock
+            .Setup(s => s.EvaluateForAssignmentCompletionAsync(assignment, userId, It.IsAny<IReadOnlySet<int>>(), initialCompletionTime))
+            .ReturnsAsync(new AssignmentAuthenticityAssessment(true, false, 0, 0, TimeSpan.Zero, initialCompletionTime, initialCompletionTime, true));
+
+        await _service.ProcessTestRunAsync(new TestRun
+        {
+            AssignmentId = assignmentId,
+            UserId = userId,
+            CreateDateTime = initialCompletionTime,
+            TestResults = (List<TestResult>)[new() { TestId = 1, Passed = true }, new() { TestId = 2, Passed = true }]
+        });
+
+        int xpAfterNonAuthentic = profile.TotalXp;
+        Assert.That(profile.NonAuthenticCompletionsCount, Is.EqualTo(1));
+        Assert.That(profile.HasCompletedAssignmentAuthentically(assignmentId), Is.False);
+        Assert.That(profile.WeeklyStreak.CurrentStreak, Is.EqualTo(1));
+
+        // Redo completion next week is evaluated as authentic
+        _authenticityServiceMock
+            .Setup(s => s.EvaluateForAssignmentCompletionAsync(assignment, userId, It.IsAny<IReadOnlySet<int>>(), authenticRedoTime))
+            .ReturnsAsync(new AssignmentAuthenticityAssessment(true, true, 2, 2, TimeSpan.FromMinutes(10), authenticRedoTime.AddMinutes(-10), authenticRedoTime, false));
+
+        await _service.ProcessTestRunAsync(new TestRun
+        {
+            AssignmentId = assignmentId,
+            UserId = userId,
+            CreateDateTime = authenticRedoTime,
+            TestResults = (List<TestResult>)[new() { TestId = 1, Passed = true }, new() { TestId = 2, Passed = true }]
+        });
+
+        Assert.That(profile.NonAuthenticCompletionsCount, Is.EqualTo(0));
+        Assert.That(profile.HasCompletedAssignmentAuthentically(assignmentId), Is.True);
+        Assert.That(profile.WeeklyStreak.CurrentStreak, Is.EqualTo(2));
+        Assert.That(profile.Events.Count(e => e.EventType == GamificationEventType.PassedTest), Is.EqualTo(2));
+        Assert.That(profile.Events.Single(e => e.EventType == GamificationEventType.AssignmentCompleted && e.TargetId == assignmentId).XpEarned, Is.EqualTo(50));
+        Assert.That(profile.Events.Single(e => e.EventType == GamificationEventType.AssignmentCompletedQuickly && e.TargetId == assignmentId).XpEarned, Is.EqualTo(50));
+        Assert.That(profile.Events.Single(e => e.EventType == GamificationEventType.ChapterCompleted && e.TargetId == 7).XpEarned, Is.EqualTo(100));
+        Assert.That(profile.TotalXp, Is.EqualTo(xpAfterNonAuthentic + 50 + 50 + 100 + Badge.WarmingUp.XpReward));
+    }
+
+    [Test]
+    public async Task ProcessTestRunAsync_WhenBulkJumpCompletionViolatesPacing_WithholdsAssignmentCompletionXpUntilAuthenticRedo()
+    {
+        const int assignmentId = 43;
+        const int courseId = 10;
+        const int periodId = 1;
+        const int userId = 6;
+        var initialCompletionTime = new DateTime(2026, 10, 20, 12, 12, 0, DateTimeKind.Utc);
+        var authenticRedoTime = initialCompletionTime.AddHours(1);
+
+        var chapter = new Chapter { Id = 8, CourseId = courseId, PeriodId = periodId };
+        var assignment = new Assignment { Id = assignmentId, TopicId = 8, Topic = chapter };
+        List<Test> tenTests = Enumerable.Range(1, 10).Select(i => new Test { Id = i, TestName = $"Test{i}" }).ToList();
+        assignment.LoadTests(tenTests);
+        chapter.Assignments = (List<Assignment>)[assignment];
+
+        _assignmentRepositoryMock.Setup(r => r.GetSingleWithTestsAndCourseAsync(assignmentId)).ReturnsAsync(assignment);
+        _assignmentRepositoryMock.Setup(r => r.GetByTopicWithTests(8)).ReturnsAsync((List<Assignment>)[assignment]);
+        _courseGamificationConfigRepositoryMock.Setup(r => r.GetByCourseIdAsync(courseId))
+            .ReturnsAsync(new CourseGamificationConfig(courseId)
+            {
+                IsGamificationEnabled = true,
+                IsWeeklyStreakEnabled = false,
+                IsBadgesEnabled = false,
+                RequireAuthenticCompletion = true
+            });
+
+        var profile = new StudentCourseProfile(userId, courseId, periodId);
+        _studentCourseProfileRepositoryMock.Setup(r => r.GetByUserCourseAndPeriodAsync(userId, courseId, periodId))
+            .ReturnsAsync(profile);
+        _studentCourseProfileRepositoryMock.Setup(r => r.CountAssignmentCompletionsAsync(assignmentId, courseId, periodId))
+            .ReturnsAsync(0);
+
+        // Completion rejected due to bulk progress pacing violation (e.g. 0/10 -> 9/10 in 1m -> 10/10 at 12m)
+        _authenticityServiceMock
+            .Setup(s => s.EvaluateForAssignmentCompletionAsync(assignment, userId, It.IsAny<IReadOnlySet<int>>(), initialCompletionTime))
+            .ReturnsAsync(new AssignmentAuthenticityAssessment(
+                IsCompleted: true,
+                IsAuthentic: false,
+                CodeChangeRunsCount: 2,
+                ProgressRunsCount: 2,
+                ElapsedTime: TimeSpan.FromMinutes(12),
+                FirstActivityUtc: initialCompletionTime.AddMinutes(-12),
+                FirstCompletionUtc: initialCompletionTime,
+                UsedFallbackProgressCount: false,
+                RequiredProgressRuns: 2,
+                RequiredElapsedTime: TimeSpan.FromMinutes(10),
+                SolutionFileLocDelta: 48,
+                HasSolutionFiles: true,
+                HasHighBaselinePassRate: false,
+                HasBulkProgressPacingViolation: true));
+
+        List<TestResult> allPassedResults = Enumerable.Range(1, 10).Select(id => new TestResult { TestId = id, Passed = true }).ToList();
+
+        await _service.ProcessTestRunAsync(new TestRun
+        {
+            AssignmentId = assignmentId,
+            UserId = userId,
+            CreateDateTime = initialCompletionTime,
+            TestResults = allPassedResults
+        });
+
+        Assert.That(profile.NonAuthenticCompletionsCount, Is.EqualTo(1));
+        Assert.That(profile.HasCompletedAssignmentAuthentically(assignmentId), Is.False);
+        Assert.That(
+            profile.Events.Single(e => e.EventType == GamificationEventType.AssignmentCompleted && e.TargetId == assignmentId).XpEarned,
+            Is.EqualTo(0));
+
+        // After reset and genuine paced completion
+        _authenticityServiceMock
+            .Setup(s => s.EvaluateForAssignmentCompletionAsync(assignment, userId, It.IsAny<IReadOnlySet<int>>(), authenticRedoTime))
+            .ReturnsAsync(new AssignmentAuthenticityAssessment(
+                IsCompleted: true,
+                IsAuthentic: true,
+                CodeChangeRunsCount: 3,
+                ProgressRunsCount: 3,
+                ElapsedTime: TimeSpan.FromMinutes(12),
+                FirstActivityUtc: authenticRedoTime.AddMinutes(-12),
+                FirstCompletionUtc: authenticRedoTime,
+                UsedFallbackProgressCount: false,
+                RequiredProgressRuns: 2,
+                RequiredElapsedTime: TimeSpan.FromMinutes(10),
+                SolutionFileLocDelta: 48,
+                HasSolutionFiles: true,
+                HasHighBaselinePassRate: false,
+                HasBulkProgressPacingViolation: false));
+
+        await _service.ProcessTestRunAsync(new TestRun
+        {
+            AssignmentId = assignmentId,
+            UserId = userId,
+            CreateDateTime = authenticRedoTime,
+            TestResults = allPassedResults
+        });
+
+        Assert.That(profile.NonAuthenticCompletionsCount, Is.EqualTo(0));
+        Assert.That(profile.HasCompletedAssignmentAuthentically(assignmentId), Is.True);
+        Assert.That(
+            profile.Events.Single(e => e.EventType == GamificationEventType.AssignmentCompleted && e.TargetId == assignmentId).XpEarned,
+            Is.EqualTo(50));
+    }
 }
